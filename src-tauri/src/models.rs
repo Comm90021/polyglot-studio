@@ -270,7 +270,8 @@ pub struct SrsCard {
     pub reading: String,
     pub meaning: String,
     pub extra: String,
-    pub box: i32,
+    #[serde(rename = "box")]
+    pub box_idx: i32,
     pub ease: f64,
     pub interval_days: i32,
     pub due_date: String,
