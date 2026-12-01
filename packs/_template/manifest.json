@@ -1,0 +1,26 @@
+{
+  "id": "template",
+  "version": "1.0.0",
+  "name": "Ngôn ngữ mới (Template)",
+  "native_name": "Language Name",
+  "lang_code": "xx",
+  "ui_locale": "vi",
+  "script_type": "space_delimited",
+  "font_family": "\"Inter\", system-ui, sans-serif",
+  "etymology_label": "Phiên âm / Gốc từ",
+  "levels": ["L1", "L2", "L3"],
+  "default_level": "L1",
+  "tts": {
+    "bcp47": "en-US",
+    "default_voice": "en-US-AriaNeural",
+    "alt_voices": []
+  },
+  "features": {
+    "vocab_grid": true,
+    "srs": true,
+    "reader": true,
+    "exam": true,
+    "listening": true,
+    "media_ai": true
+  }
+}

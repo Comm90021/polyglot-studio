@@ -1,0 +1,26 @@
+{
+  "id": "en",
+  "version": "1.0.0",
+  "name": "Tiếng Anh (IELTS · TOEIC)",
+  "native_name": "English",
+  "lang_code": "en",
+  "ui_locale": "vi",
+  "script_type": "space_delimited",
+  "font_family": "\"Inter\", \"Segoe UI\", system-ui, sans-serif",
+  "etymology_label": "IPA / Gốc từ",
+  "levels": ["A2", "B1", "B2", "C1", "IELTS"],
+  "default_level": "B2",
+  "tts": {
+    "bcp47": "en-US",
+    "default_voice": "en-US-AriaNeural",
+    "alt_voices": ["en-GB-SoniaNeural"]
+  },
+  "features": {
+    "vocab_grid": true,
+    "srs": true,
+    "reader": true,
+    "exam": true,
+    "listening": true,
+    "media_ai": true
+  }
+}

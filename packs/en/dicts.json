@@ -1,0 +1,9 @@
+[
+  {
+    "id": "wiktionary_en_vi",
+    "name": "English–Vietnamese Core",
+    "gloss_lang": "vi",
+    "license": "CC BY-SA 4.0",
+    "format": "tsv"
+  }
+]

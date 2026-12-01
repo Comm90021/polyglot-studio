@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LanguagePackManifest",
+  "type": "object",
+  "required": ["id", "name", "native_name", "lang_code", "script_type", "levels", "tts", "features"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9_-]+$" },
+    "version": { "type": "string" },
+    "name": { "type": "string" },
+    "native_name": { "type": "string" },
+    "lang_code": { "type": "string" },
+    "ui_locale": { "type": "string", "default": "vi" },
+    "script_type": {
+      "type": "string",
+      "enum": ["cjk_no_space", "space_delimited", "hangul"]
+    },
+    "font_family": { "type": "string" },
+    "etymology_label": { "type": "string", "description": "e.g. Âm Hán Việt, Pinyin, IPA" },
+    "levels": {
+      "type": "array",
+      "items": { "type": "string" },
+      "minItems": 1
+    },
+    "default_level": { "type": "string" },
+    "tts": {
+      "type": "object",
+      "required": ["bcp47", "default_voice"],
+      "properties": {
+        "bcp47": { "type": "string" },
+        "default_voice": { "type": "string" },
+        "alt_voices": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "features": {
+      "type": "object",
+      "properties": {
+        "vocab_grid": { "type": "boolean" },
+        "srs": { "type": "boolean" },
+        "reader": { "type": "boolean" },
+        "exam": { "type": "boolean" },
+        "listening": { "type": "boolean" },
+        "media_ai": { "type": "boolean" }
+      }
+    }
+  }
+}

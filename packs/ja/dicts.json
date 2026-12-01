@@ -1,0 +1,10 @@
+[
+  {
+    "id": "jmdict_eng_common",
+    "name": "JMdict (EDRDG) thông dụng",
+    "gloss_lang": "en",
+    "license": "CC BY-SA 4.0",
+    "format": "jmdict_simplified",
+    "url": "https://github.com/scriptin/jmdict-simplified/releases"
+  }
+]

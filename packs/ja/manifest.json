@@ -1,0 +1,26 @@
+{
+  "id": "ja",
+  "version": "1.0.0",
+  "name": "Tiếng Nhật (JLPT)",
+  "native_name": "日本語",
+  "lang_code": "ja",
+  "ui_locale": "vi",
+  "script_type": "cjk_no_space",
+  "font_family": "\"Noto Sans JP\", \"Yu Gothic UI\", \"Meiryo\", sans-serif",
+  "etymology_label": "Hán Việt",
+  "levels": ["N5", "N4", "N3", "N2", "N1"],
+  "default_level": "N2",
+  "tts": {
+    "bcp47": "ja-JP",
+    "default_voice": "ja-JP-NanamiNeural",
+    "alt_voices": ["ja-JP-KeitaNeural"]
+  },
+  "features": {
+    "vocab_grid": true,
+    "srs": true,
+    "reader": true,
+    "exam": true,
+    "listening": true,
+    "media_ai": true
+  }
+}

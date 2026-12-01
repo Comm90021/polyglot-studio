@@ -1,0 +1,81 @@
+{
+  "pack_id": "ja",
+  "levels": {
+    "N2": {
+      "label": "JLPT N2",
+      "pass_mark": 90,
+      "max_score": 180,
+      "section_floor": 19,
+      "sections": [
+        {
+          "key": "lang",
+          "label": "言語知識（文字・語彙・文法）",
+          "label_vi": "Kiến thức ngôn ngữ (Từ vựng · Ngữ pháp)",
+          "max_score": 60,
+          "floor": 19,
+          "default_question_count": 54,
+          "duration_sec": 3600,
+          "source_keys": ["moji", "bunpou"]
+        },
+        {
+          "key": "read",
+          "label": "読解",
+          "label_vi": "Đọc hiểu",
+          "max_score": 60,
+          "floor": 19,
+          "default_question_count": 22,
+          "duration_sec": 2700,
+          "source_keys": ["dokkai"]
+        },
+        {
+          "key": "listen",
+          "label": "聴解",
+          "label_vi": "Nghe hiểu",
+          "max_score": 60,
+          "floor": 19,
+          "default_question_count": 32,
+          "duration_sec": 3000,
+          "source_keys": ["choukai"]
+        }
+      ]
+    },
+    "N1": {
+      "label": "JLPT N1",
+      "pass_mark": 100,
+      "max_score": 180,
+      "section_floor": 19,
+      "sections": [
+        {
+          "key": "lang",
+          "label": "言語知識",
+          "label_vi": "Kiến thức ngôn ngữ",
+          "max_score": 60,
+          "floor": 19,
+          "default_question_count": 45,
+          "duration_sec": 3900,
+          "source_keys": ["moji", "bunpou"]
+        },
+        {
+          "key": "read",
+          "label": "読解",
+          "label_vi": "Đọc hiểu",
+          "max_score": 60,
+          "floor": 19,
+          "default_question_count": 25,
+          "duration_sec": 2700,
+          "source_keys": ["dokkai"]
+        },
+        {
+          "key": "listen",
+          "label": "聴解",
+          "label_vi": "Nghe hiểu",
+          "max_score": 60,
+          "floor": 19,
+          "default_question_count": 37,
+          "duration_sec": 3600,
+          "source_keys": ["choukai"]
+        }
+      ]
+    }
+  }
+}

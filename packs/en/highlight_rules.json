@@ -1,0 +1,33 @@
+{
+  "pack_id": "en",
+  "groups": [
+    {
+      "id": "phrasal",
+      "label": "Phrasal Verb",
+      "color": "#d97706",
+      "bg": "rgba(217, 119, 6, 0.16)",
+      "patterns": ["carry out", "figure out", "put off", "turn down", "bring about", "look forward to"]
+    },
+    {
+      "id": "adverb",
+      "label": "Trạng từ",
+      "color": "#2563eb",
+      "bg": "rgba(37, 99, 235, 0.16)",
+      "patterns": ["significantly", "gradually", "inevitably", "predominantly", "merely"]
+    },
+    {
+      "id": "connector",
+      "label": "Từ nối",
+      "color": "#059669",
+      "bg": "rgba(5, 150, 105, 0.16)",
+      "patterns": ["however", "moreover", "nevertheless", "consequently", "in contrast", "on the other hand"]
+    },
+    {
+      "id": "grammar",
+      "label": "Cấu trúc / Idiom",
+      "color": "#9333ea",
+      "bg": "rgba(147, 51, 234, 0.16)",
+      "patterns": ["not only", "in spite of", "as a result of", "it is worth noting", "tend to"]
+    }
+  ]
+}

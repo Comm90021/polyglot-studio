@@ -1,0 +1,117 @@
+{
+  "vocab_books": [
+    { "id": "IELTS_CORE", "name": "IELTS Academic Core", "level": "B2", "sort_order": 1 }
+  ],
+  "vocab_items": [
+    {
+      "id": "en-v-001",
+      "word": "inevitably",
+      "reading": "/ɪnˈev.ɪ.tə.bli/",
+      "etymology": "in- (not) + evitare (avoid)",
+      "meaning": "tất yếu, không thể tránh khỏi",
+      "synonyms": "unavoidably, necessarily",
+      "antonyms": "avoidably",
+      "related": "inevitable, inevitability",
+      "usage_note": "Thường đứng trước động từ chính: inevitably lead to...",
+      "extra": [],
+      "sources": [["IELTS_CORE", 1]],
+      "exam_refs": []
+    },
+    {
+      "id": "en-v-002",
+      "word": "carry out",
+      "reading": "/ˈkær.i aʊt/",
+      "etymology": "Phrasal verb",
+      "meaning": "tiến hành, thực hiện (nghiên cứu, kế hoạch)",
+      "synonyms": "conduct, execute, perform",
+      "antonyms": "abandon",
+      "related": "carry out research, carry out a survey",
+      "usage_note": "Rất hay gặp trong IELTS Reading & Writing Task 2",
+      "extra": [],
+      "sources": [["IELTS_CORE", 2]],
+      "exam_refs": []
+    }
+  ],
+  "articles": [
+    {
+      "id": "en-art-001",
+      "source_pack": "sample",
+      "level": "B2",
+      "title": "Remote Work and Urban Density",
+      "meta": "[Topic: Society] | [Format: Essay]",
+      "body_text": "Remote work has gradually reshaped modern cities. However, this shift inevitably brings about new challenges for local businesses. Consequently, urban planners tend to redesign downtown areas.",
+      "translation": "Làm việc từ xa đã dần định hình lại các đô thị hiện đại. Tuy nhiên, sự dịch chuyển này tất yếu kéo theo những thách thức mới cho doanh nghiệp địa phương. Do đó, các nhà quy hoạch đô thị có xu hướng thiết kế lại khu trung tâm.",
+      "notes": [
+        { "stt": "1", "term": "gradually", "type": "Trạng từ", "meaning": "dần dần, từ từ" },
+        { "stt": "2", "term": "however", "type": "Từ nối", "meaning": "tuy nhiên" },
+        { "stt": "3", "term": "inevitably", "type": "Trạng từ", "meaning": "tất yếu, không thể tránh khỏi" },
+        { "stt": "4", "term": "consequently", "type": "Từ nối", "meaning": "do đó, hệ quả là" }
+      ],
+      "questions": [
+        {
+          "num": 1,
+          "prompt": "According to the passage, how are urban planners responding?",
+          "choices": [
+            "They are banning remote work.",
+            "They tend to redesign downtown areas.",
+            "They are closing local businesses.",
+            "They ignore urban density."
+          ],
+          "answer": 2,
+          "explanation": "The last sentence states that urban planners tend to redesign downtown areas."
+        }
+      ],
+      "audio_ref": ""
+    }
+  ],
+  "exams": [
+    {
+      "id": "en-sample-b2",
+      "level": "B2",
+      "year": 2026,
+      "month": 12,
+      "label": "B2 Practice Sample",
+      "kind": "reading_grammar",
+      "sections": [
+        {
+          "key": "use_of_english",
+          "label": "Use of English",
+          "label_vi": "Từ vựng & Ngữ pháp",
+          "duration_sec": 600,
+          "max_score": 35,
+          "groups": [
+            {
+              "group_no": 1,
+              "kind": "Lexical Choice",
+              "kind_native": "Multiple Choice",
+              "instruction": "Choose the best word or phrase to complete each sentence.",
+              "questions": [
+                {
+                  "id": "en-sample-q1",
+                  "no": "1",
+                  "prompt_html": "The researchers decided to <u>carry out</u> a longitudinal study on sleep habits.",
+                  "prompt_vi": "Các nhà nghiên cứu quyết định tiến hành một nghiên cứu dài hạn về thói quen ngủ.",
+                  "options": [
+                    { "text": "put off", "meaning": "trì hoãn", "reason": "Không hợp nghĩa nghiên cứu vừa bắt đầu." },
+                    { "text": "conduct", "meaning": "tiến hành", "reason": "carry out = conduct (nghiên cứu, khảo sát)." },
+                    { "text": "turn down", "meaning": "từ chối", "reason": "Sai nghĩa." },
+                    { "text": "give up", "meaning": "từ bỏ", "reason": "Sai nghĩa." }
+                  ],
+                  "answer_index": 2,
+                  "grammar_note": "carry out ≈ conduct (tiến hành).",
+                  "explanation": "Đáp án đúng là ② conduct."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "dict_entries": [
+    { "headword": "gradually", "reading": "/ˈɡrædʒ.u.ə.li/", "pos": "adverb", "glosses": ["dần dần, từng bước"], "freq_rank": 1500 },
+    { "headword": "inevitably", "reading": "/ɪnˈev.ɪ.tə.bli/", "pos": "adverb", "glosses": ["tất yếu, chắc chắn xảy ra"], "freq_rank": 2200 },
+    { "headword": "urban", "reading": "/ˈɜː.bən/", "pos": "adjective", "glosses": ["thuộc về đô thị, thành thị"], "freq_rank": 1800 }
+  ],
+  "media_items": []
+}

@@ -1,0 +1,43 @@
+{
+  "pack_id": "en",
+  "levels": {
+    "B2": {
+      "label": "IELTS / B2 Practice",
+      "pass_mark": 65,
+      "max_score": 100,
+      "section_floor": 15,
+      "sections": [
+        {
+          "key": "lang",
+          "label": "Vocabulary & Grammar",
+          "label_vi": "Từ vựng & Ngữ pháp",
+          "max_score": 35,
+          "floor": 10,
+          "default_question_count": 30,
+          "duration_sec": 1800,
+          "source_keys": ["use_of_english"]
+        },
+        {
+          "key": "read",
+          "label": "Reading",
+          "label_vi": "Đọc hiểu",
+          "max_score": 35,
+          "floor": 10,
+          "default_question_count": 20,
+          "duration_sec": 2400,
+          "source_keys": ["reading"]
+        },
+        {
+          "key": "listen",
+          "label": "Listening",
+          "label_vi": "Nghe hiểu",
+          "max_score": 30,
+          "floor": 10,
+          "default_question_count": 20,
+          "duration_sec": 1800,
+          "source_keys": ["listening"]
+        }
+      ]
+    }
+  }
+}

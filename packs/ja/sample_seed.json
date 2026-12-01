@@ -1,0 +1,190 @@
+{
+  "vocab_books": [
+    { "id": "SAMPLE_N2", "name": "Từ vựng N2 mẫu", "level": "N2", "sort_order": 1 }
+  ],
+  "vocab_items": [
+    {
+      "id": "ja-v-001",
+      "word": "相互",
+      "reading": "そうご",
+      "etymology": "TƯƠNG HỖ",
+      "meaning": "tương hỗ, lẫn nhau",
+      "synonyms": "お互いに, 双方",
+      "antonyms": "一方的",
+      "related": "相互理解, 相互作用",
+      "usage_note": "Hay dùng trong văn viết/tin tức: 相互理解を深める",
+      "extra": [],
+      "sources": [["SAMPLE_N2", 1]],
+      "exam_refs": [["n2-2010-07", 1, 1, "a"]]
+    },
+    {
+      "id": "ja-v-002",
+      "word": "備える",
+      "reading": "そなえる",
+      "etymology": "BỊ",
+      "meaning": "chuẩn bị, phòng bị",
+      "synonyms": "用意する, 準備する",
+      "antonyms": "",
+      "related": "災害に備える, 設備",
+      "usage_note": "Thường đi với trợ từ に: 地震に備えて水を用意する",
+      "extra": ["trang bị sẵn"],
+      "sources": [["SAMPLE_N2", 2]],
+      "exam_refs": [["n2-2010-07", 4, 1, "a"]]
+    },
+    {
+      "id": "ja-v-003",
+      "word": "発揮",
+      "reading": "はっき",
+      "etymology": "PHÁT HUY",
+      "meaning": "phát huy (năng lực, thành quả)",
+      "synonyms": "生かす, 引き出す",
+      "antonyms": "",
+      "related": "実力を発揮する, 成果を発揮する",
+      "usage_note": "Danh từ / する: 練習の成果を発揮する",
+      "extra": [],
+      "sources": [["SAMPLE_N2", 3]],
+      "exam_refs": [["n2-2010-07", 20, 4, "a"]]
+    },
+    {
+      "id": "ja-v-004",
+      "word": "曖昧",
+      "reading": "あいまい",
+      "etymology": "ÁI MUỘI",
+      "meaning": "mơ hồ, không rõ ràng",
+      "synonyms": "不明瞭, ぼんやり",
+      "antonyms": "明確, はっきり",
+      "related": "あいまいな表現, あいまいな返事",
+      "usage_note": "Tính từ đuôi な, hay gặp trong đọc hiểu N2",
+      "extra": [],
+      "sources": [["SAMPLE_N2", 4]],
+      "exam_refs": [["n2-2010-07", 21, 4, "a"]]
+    },
+    {
+      "id": "ja-v-005",
+      "word": "深刻",
+      "reading": "しんこく",
+      "etymology": "THÂM KHẮC",
+      "meaning": "nghiêm trọng, trầm trọng",
+      "synonyms": "重大, 厳しい",
+      "antonyms": "軽微",
+      "related": "深刻な問題, 深刻な悩み",
+      "usage_note": "Chỉ vấn đề tiêu cực; tránh nhầm với 真剣 (nghiêm túc)",
+      "extra": [],
+      "sources": [["SAMPLE_N2", 5]],
+      "exam_refs": [["n2-2010-07", 30, 6, "a"]]
+    }
+  ],
+  "articles": [
+    {
+      "id": "ja-art-001",
+      "source_pack": "sample",
+      "level": "N2",
+      "title": "Làm việc từ xa và sự gắn kết con người",
+      "meta": "[Chủ đề: công việc] | [Dạng: tùy bút]",
+      "body_text": "コロナ禍をきっかけに、私の職場でも在宅勤務が定着した。最初はのびのびと仕事ができると喜んでいた。ところが、しばらくすると同僚と雑談する機会がなくなったことがひしひしとこたえてきた。要するに、私が求めているのは場所の自由と人とのつながりの両方なのだ。",
+      "translation": "Nhân dịp đại dịch, nơi làm việc của tôi cũng quen dần với làm việc tại nhà. Ban đầu tôi vui vì được làm việc thoải mái. Thế nhưng, một thời gian sau, việc mất cơ hội tán gẫu với đồng nghiệp thấm thía dần. Nói tóm lại, điều tôi muốn là cả sự tự do nơi chốn lẫn sự gắn kết với mọi người.",
+      "notes": [
+        { "stt": "1", "term": "きっかけに", "type": "Ngữ pháp", "meaning": "Nhân dịp, lấy làm cơ hội khởi đầu." },
+        { "stt": "2", "term": "のびのび", "type": "Từ láy", "meaning": "Thoải mái, không gò bó." },
+        { "stt": "3", "term": "ところが", "type": "Từ nối", "meaning": "Thế nhưng (kết quả trái kỳ vọng)." },
+        { "stt": "4", "term": "ひしひし", "type": "Từ láy", "meaning": "Thấm thía, cảm nhận rõ rệt." },
+        { "stt": "5", "term": "要するに", "type": "Từ nối", "meaning": "Nói tóm lại." }
+      ],
+      "questions": [
+        {
+          "num": 1,
+          "prompt": "筆者が求めているものは何か。",
+          "choices": [
+            "毎日出社する生活",
+            "場所の自由と人とのつながりの両方",
+            "完全に一人で仕事する環境",
+            "残業のない職場"
+          ],
+          "answer": 2,
+          "explanation": "Câu cuối bài viết nêu rõ: 場所の自由と人とのつながりの両方."
+        }
+      ],
+      "audio_ref": ""
+    }
+  ],
+  "exams": [
+    {
+      "id": "ja-sample-n2",
+      "level": "N2",
+      "year": 2026,
+      "month": 12,
+      "label": "Đề mẫu N2",
+      "kind": "reading_grammar",
+      "sections": [
+        {
+          "key": "lang",
+          "label": "文字・語彙・文法",
+          "label_vi": "Từ vựng & Ngữ pháp",
+          "duration_sec": 900,
+          "max_score": 60,
+          "groups": [
+            {
+              "group_no": 1,
+              "kind": "Cách đọc Kanji",
+              "kind_native": "漢字読み",
+              "instruction": "____の読み方として最もよいものを1・2・3・4から一つ選びなさい。",
+              "questions": [
+                {
+                  "id": "ja-sample-q1",
+                  "no": "1",
+                  "prompt_html": "これからも様々な国との<u>相互</u>理解を深めていこうと思う。",
+                  "prompt_vi": "Tôi muốn tiếp tục làm sâu sắc sự hiểu biết lẫn nhau với nhiều quốc gia.",
+                  "options": [
+                    { "text": "しょうご", "meaning": "Chính ngọ / sai", "reason": "相 ở đây đọc là そう, không phải しょう." },
+                    { "text": "しょうごう", "meaning": "Danh hiệu / sai", "reason": "Không có trường âm ở chữ 互." },
+                    { "text": "そうご", "meaning": "Tương hỗ, lẫn nhau", "reason": "相互（そうご）: tương hỗ, qua lại lẫn nhau." },
+                    { "text": "そうごう", "meaning": "Tổng hợp / sai", "reason": "総合 mới đọc là そうごう." }
+                  ],
+                  "answer_index": 3,
+                  "grammar_note": "相互（そうご）: tương hỗ, lẫn nhau.",
+                  "explanation": "Đáp án đúng là ③ そうご."
+                },
+                {
+                  "id": "ja-sample-q2",
+                  "no": "2",
+                  "prompt_html": "このレストランは、客の予算(　)いくつかのコースを用意してくれる。",
+                  "prompt_vi": "Nhà hàng chuẩn bị vài thực đơn tùy theo ngân sách của khách.",
+                  "options": [
+                    { "text": "に比べて", "meaning": "so với", "reason": "Dùng để so sánh hai đối tượng." },
+                    { "text": "に先立って", "meaning": "trước khi", "reason": "Chỉ việc làm trước một sự kiện." },
+                    { "text": "に応じて", "meaning": "tùy theo, ứng với", "reason": "～に応じて biểu thị sự thay đổi linh hoạt tùy điều kiện." },
+                    { "text": "にわたって", "meaning": "suốt, trải dài", "reason": "Chỉ phạm vi thời gian/không gian." }
+                  ],
+                  "answer_index": 3,
+                  "grammar_note": "N + に応じて: tùy theo, đáp ứng theo.",
+                  "explanation": "Đáp án đúng là ③ に応じて."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "dict_entries": [
+    { "headword": "相互", "reading": "そうご", "pos": "名詞", "glosses": ["tương hỗ, lẫn nhau", "mutual, reciprocal"], "freq_rank": 1200 },
+    { "headword": "理解", "reading": "りかい", "pos": "名詞・スル", "glosses": ["hiểu biết, thấu hiểu", "understanding"], "freq_rank": 600 },
+    { "headword": "在宅勤務", "reading": "ざいたくきんむ", "pos": "名詞", "glosses": ["làm việc tại nhà (remote)", "working from home"], "freq_rank": 4200 },
+    { "headword": "定着", "reading": "ていちゃく", "pos": "名詞・スル", "glosses": ["ổn định, ăn sâu thành thói quen", "becoming established"], "freq_rank": 3100 },
+    { "headword": "雑談", "reading": "ざつだん", "pos": "名詞・スル", "glosses": ["tán gẫu, nói chuyện phiếm", "chatting, small talk"], "freq_rank": 4500 }
+  ],
+  "media_items": [
+    {
+      "id": "ja-yt-sample-1",
+      "title": "NHK News Easy · Thực tập sinh & Làm việc tại Nhật",
+      "kind": "youtube",
+      "level": "N2",
+      "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      "transcript": [
+        { "start": 0, "end": 4.5, "text": "今日は日本の働き方改革について話します。", "vi": "Hôm nay chúng ta nói về cải cách cách làm việc ở Nhật." },
+        { "start": 4.5, "end": 9.0, "text": "在宅勤務を取り入れる企業が増えています。", "vi": "Các doanh nghiệp áp dụng làm việc tại nhà đang tăng lên." }
+      ],
+      "notes": "Video mẫu kiểm tra tính năng phụ đề đồng bộ thời gian & lặp câu."
+    }
+  ]
+}

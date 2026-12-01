@@ -1,0 +1,15 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+.polyglot_data/
+__pycache__/
+*.pyc
+
+# Keep copyrighted or large built study packs out of git
+packs/*/content.sqlite
+packs/*/audio/
+packs/*/media/
+*.sqlite
+*.db
+.secrets/

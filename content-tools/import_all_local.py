@@ -1,0 +1,50 @@
+"""One-shot CLI script to consolidate all local Japanese study data into packs/ja/content.sqlite."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+from import_n2_exams import import_listening_exam_file, import_reading_exam_file
+from import_n2_vocab import import_n2_vocab
+from import_studio import import_studio_articles, import_studio_dict
+from pack_builder import open_content_db
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Build packs/ja/content.sqlite from local repos")
+    parser.add_argument("--n2-dir", type=Path, default=Path(r"D:\N2"))
+    parser.add_argument("--studio-dir", type=Path, default=Path(r"D:\JLPT n2 ôn thi"))
+    parser.add_argument("--reset", action="store_true", help="Recreate content.sqlite from scratch")
+    args = parser.parse_args()
+
+    conn = open_content_db("ja", reset=args.reset)
+
+    tuvung_js = args.n2_dir / "Tu vung N2" / "data" / "tuvung.js"
+    if tuvung_js.exists():
+        v_count = import_n2_vocab(tuvung_js, conn)
+        print(f"[vocab] {v_count} items")
+
+    exam_data_dir = args.n2_dir / "JLPT N2 - 32 đề web" / "data"
+    if exam_data_dir.exists():
+        r_total = sum(import_reading_exam_file(f, conn) for f in sorted(exam_data_dir.glob("n2-*.js")))
+        l_dir = exam_data_dir / "nghe"
+        l_total = sum(import_listening_exam_file(f, conn) for f in sorted(l_dir.glob("n2-*.js"))) if l_dir.exists() else 0
+        print(f"[exams] {r_total} reading/grammar Qs, {l_total} listening items")
+
+    studio_js = args.studio_dir / "data.js"
+    if studio_js.exists():
+        a_total = import_studio_articles(studio_js, conn)
+        print(f"[articles] {a_total} passages")
+
+    studio_db = args.studio_dir / "app-doc-nhat" / "data" / "app.db"
+    if studio_db.exists():
+        d_total = import_studio_dict(studio_db, conn)
+        print(f"[dict] {d_total} entries")
+
+    conn.close()
+    print("Done -> packs/ja/content.sqlite")
+
+
+if __name__ == "__main__":
+    main()

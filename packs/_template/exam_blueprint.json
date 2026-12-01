@@ -1,0 +1,43 @@
+{
+  "pack_id": "template",
+  "levels": {
+    "L1": {
+      "label": "Level 1",
+      "pass_mark": 60,
+      "max_score": 100,
+      "section_floor": 10,
+      "sections": [
+        {
+          "key": "lang",
+          "label": "Vocabulary & Grammar",
+          "label_vi": "Từ vựng & Ngữ pháp",
+          "max_score": 40,
+          "floor": 10,
+          "default_question_count": 30,
+          "duration_sec": 1800,
+          "source_keys": ["lang"]
+        },
+        {
+          "key": "read",
+          "label": "Reading",
+          "label_vi": "Đọc hiểu",
+          "max_score": 30,
+          "floor": 10,
+          "default_question_count": 15,
+          "duration_sec": 1800,
+          "source_keys": ["read"]
+        },
+        {
+          "key": "listen",
+          "label": "Listening",
+          "label_vi": "Nghe hiểu",
+          "max_score": 30,
+          "floor": 10,
+          "default_question_count": 15,
+          "duration_sec": 1500,
+          "source_keys": ["listen"]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,4 @@
+[
+  { "id": "bbc-world", "name": "BBC News – World", "kind": "rss", "url": "https://feeds.bbci.co.uk/news/world/rss.xml", "topics": ["world"] },
+  { "id": "wiki-en", "name": "Wikipedia English", "kind": "wikipedia", "url": "https://en.wikipedia.org/api/rest_v1/page/random/summary", "topics": ["general"] }
+]
