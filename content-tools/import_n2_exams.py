@@ -11,10 +11,18 @@ from pathlib import Path
 from pack_builder import extract_assigned_json, open_content_db
 
 
+def normalize_exam_text(raw: str) -> str:
+    """Normalizes legacy PUA glyphs (`\\uE000` blank, `\\uE001` star) and accidental `<u>x<u>`."""
+    text = str(raw or "")
+    text = text.replace("\ue000", "＿＿").replace("\ue001", "＿★＿")
+    text = re.sub(r"<u>([^<\n]{1,60}?)<u>", r"<u>\1</u>", text)
+    return text
+
+
 def format_passage_html(paragraphs: list[str]) -> str:
     parts: list[str] = []
     for p in paragraphs:
-        escaped = html.escape(str(p), quote=False)
+        escaped = html.escape(normalize_exam_text(str(p)), quote=False)
         escaped = re.sub(r"&lt;(/?)u&gt;", r"<\1u>", escaped)
         parts.append(f"<p>{escaped}</p>")
     return "".join(parts)
@@ -41,12 +49,12 @@ def import_reading_exam_file(js_path: Path, conn: sqlite3.Connection) -> int:
             gid = f"{sec_id}:g{gno}"
             conn.execute(
                 "INSERT OR REPLACE INTO exam_groups(id, section_id, group_no, kind, kind_native, instruction, intro_audio, sort_order) VALUES (?,?,?,?,?,?,?,?)",
-                (gid, sec_id, gno, grp.get("kind", ""), grp.get("ja", ""), grp.get("instr", ""), "", gi),
+                (gid, sec_id, gno, grp.get("kind", ""), grp.get("ja", ""), normalize_exam_text(grp.get("instr", "")), "", gi),
             )
             for q in grp.get("qs", []):
                 opts = [
                     {
-                        "text": o.get("t", ""),
+                        "text": normalize_exam_text(o.get("t", "")),
                         "meaning": o.get("m", ""),
                         "reason": o.get("r", ""),
                         "img": o.get("img"),
@@ -67,12 +75,12 @@ def import_reading_exam_file(js_path: Path, conn: sqlite3.Connection) -> int:
                         gid,
                         ex_id,
                         str(q.get("no", "")),
-                        q.get("s", ""),
+                        normalize_exam_text(q.get("s", "")),
                         q.get("vi", ""),
                         json.dumps(opts, ensure_ascii=False),
                         int(q.get("a", 1)),
-                        q.get("ex", ""),
-                        q.get("gn", ""),
+                        normalize_exam_text(q.get("ex", "")),
+                        normalize_exam_text(q.get("gn", "")),
                         "",
                         0.0,
                         0.0,
@@ -82,7 +90,7 @@ def import_reading_exam_file(js_path: Path, conn: sqlite3.Connection) -> int:
                         passage_id,
                         passage_html,
                         passage_vi,
-                        q.get("can", "") or "",
+                        normalize_exam_text(q.get("can", "") or ""),
                     ),
                 )
                 q_count += 1

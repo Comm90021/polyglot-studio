@@ -1,7 +1,7 @@
 {
   "name": "polyglot-studio",
   "private": true,
-  "version": "0.2.1",
+  "version": "0.2.2",
   "type": "module",
   "scripts": {
     "dev": "vite --port 1420 --strictPort",
@@ -14,5 +14,10 @@
     "@tauri-apps/cli": "^2.1.0",
     "typescript": "^5.7.2",
     "vite": "^6.0.3"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "fflate": "^0.8.3",
+    "tauri-plugin-tts-api": "^0.2.1"
   }
 }

@@ -516,6 +516,18 @@ fn list_media(state: State<AppState>, pack_id: String) -> Result<Vec<MediaItem>,
 }
 
 #[tauri::command]
+fn export_progress_json(state: State<AppState>) -> Result<String, String> {
+    let progress = db::open_progress_db(&state.data_dir)?;
+    db::export_progress_json(&progress)
+}
+
+#[tauri::command]
+fn import_progress_json(state: State<AppState>, json_str: String, mode: String) -> Result<String, String> {
+    let mut progress = db::open_progress_db(&state.data_dir)?;
+    db::import_progress_json(&mut progress, &json_str, &mode)
+}
+
+#[tauri::command]
 fn read_pack_asset(
     app: tauri::AppHandle,
     state: State<AppState>,
@@ -585,6 +597,7 @@ async fn fetch_web_bytes(url: String) -> Result<tauri::ipc::Response, String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_tts::init())
         .setup(|app| {
             let data_dir = app
                 .path()
@@ -635,6 +648,8 @@ pub fn run() {
             list_mock_results,
             record_attempt,
             list_media,
+            export_progress_json,
+            import_progress_json,
             read_pack_asset,
             fetch_web_bytes,
         ])

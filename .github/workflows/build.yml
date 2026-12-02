@@ -26,7 +26,7 @@ jobs:
       - name: Install Linux deps for Tauri
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libspeechd-dev speech-dispatcher libclang-dev clang
 
       - name: Install npm deps, run contract tests & frontend build
         run: |
@@ -69,6 +69,17 @@ jobs:
       - name: Build Windows installer (.exe / .msi)
         run: npx tauri build
 
+      - name: Package lightweight Windows updater (.zip + .bat)
+        run: |
+          $ver = node -p "require('./package.json').version"
+          New-Item -ItemType Directory -Force -Path dist-win-update/stage | Out-Null
+          Copy-Item -Force src-tauri/target/release/polyglot-studio.exe dist-win-update/stage/polyglot-studio.exe
+          Copy-Item -Force tools/CapNhat-PolyglotStudio.bat dist-win-update/stage/CapNhat-PolyglotStudio.bat
+          Compress-Archive -Path dist-win-update/stage/* -DestinationPath "dist-win-update/PolyglotStudio-$ver-win64-update.zip" -Force
+          Copy-Item -Force tools/CapNhat-PolyglotStudio.bat dist-win-update/CapNhat-PolyglotStudio.bat
+          Remove-Item -Recurse -Force dist-win-update/stage
+          Get-ChildItem dist-win-update
+
       - name: Upload Windows installers
         uses: actions/upload-artifact@v4
         with:
@@ -76,6 +87,8 @@ jobs:
           path: |
             src-tauri/target/release/bundle/nsis/*.exe
             src-tauri/target/release/bundle/msi/*.msi
+            dist-win-update/*.zip
+            dist-win-update/*.bat
 
   build-android:
     needs: verify
@@ -168,7 +181,7 @@ jobs:
       - name: Prepare release files
         run: |
           mkdir -p release-assets
-          find artifacts -type f \( -name "*.exe" -o -name "*.msi" -o -name "*.apk" \) -exec cp {} release-assets/ \;
+          find artifacts -type f \( -name "*.exe" -o -name "*.msi" -o -name "*.apk" -o -name "*.zip" -o -name "*.bat" \) -exec cp {} release-assets/ \;
           ls -la release-assets
 
       - name: Publish GitHub Release

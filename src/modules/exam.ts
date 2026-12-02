@@ -4,6 +4,7 @@ import {
   drawMondaiAssignments,
   getSharedOptionImg,
   isListeningPrintedOptions,
+  renderSafeExamHtml,
   rerollMondaiAssignment,
   scoreExamPaper,
   type DrawOptions,
@@ -499,7 +500,7 @@ async function renderPracticeView(root: HTMLElement, packId: string, bcp47: stri
                     : ''
                 }
               </div>
-              <div class="muted" style="margin-bottom:10px">${esc(item.instruction)}</div>
+              <div class="muted" style="margin-bottom:10px">${renderSafeExamHtml(item.instruction)}</div>
               ${renderPassagesAndQuestionsHtml(
                 [item.question],
                 {
@@ -866,7 +867,7 @@ async function renderMockDocView(root: HTMLElement, packId: string, bcp47: strin
             (grp) => `
           <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">
             <div style="font-weight:700">問題 ${grp.group_no}: ${esc(grp.kind)} <span class="muted">${esc(grp.kind_native)}</span></div>
-            <div class="muted" style="margin-bottom:10px">${esc(grp.instruction)}</div>
+            <div class="muted" style="margin-bottom:10px">${renderSafeExamHtml(grp.instruction)}</div>
             ${renderPassagesAndQuestionsHtml(
               grp.questions,
               {
@@ -1066,7 +1067,7 @@ async function renderMockListenView(root: HTMLElement, packId: string, bcp47: st
                             const showTxt = printed && op.text && !PLACEHOLDER_OPTION_TEXT.test(op.text);
                             return `
                               <button class="btn sm ${picked === no ? 'primary' : ''}" data-lpick="${no}" data-lqid="${esc(q.id)}">
-                                ${no}${showTxt ? `. ${esc(op.text)}` : ''}
+                                ${no}${showTxt ? `. ${renderSafeExamHtml(op.text)}` : ''}
                               </button>`;
                           })
                           .join('')}
@@ -1518,7 +1519,7 @@ async function renderBrowseExamView(root: HTMLElement, packId: string, bcp47: st
                     : ''
                 }
               </div>
-              <div class="muted" style="margin-bottom:10px">${esc(grp.instruction)}</div>
+              <div class="muted" style="margin-bottom:10px">${renderSafeExamHtml(grp.instruction)}</div>
               ${renderPassagesAndQuestionsHtml(
                 grp.questions,
                 {

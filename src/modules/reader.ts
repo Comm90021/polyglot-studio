@@ -1,5 +1,6 @@
 import { api } from '../core/bridge';
-import { store } from '../core/store';
+import { store, type RouteId } from '../core/store';
+import { ttsPlayer } from '../core/tts';
 import {
   bindDictLookupArea,
   esc,
@@ -8,7 +9,6 @@ import {
   renderFixedTermsSummary,
   renderTokenSpansHtml,
   showToast,
-  speakText,
   type FixedScope,
 } from '../core/ui';
 import type { ArticleItem, ArticleNote, TokenSpan } from '../core/types';
@@ -22,12 +22,11 @@ let filterLevel = '';
 let filterStatus: 'all' | 'unread' | 'read' | 'star' = 'all';
 let filterSearch = '';
 let noteTypeFilter = 'all';
-let showListDrawer = true;
+const isMobileViewport = () => typeof window !== 'undefined' && window.innerWidth <= 900;
+let showListDrawer = !isMobileViewport();
 let ttsRate = 0.95;
 let ttsLoop = false;
 let ttsPlayingIdx = -1;
-let ttsPaused = false;
-let ttsStopped = true;
 let fixedScope: FixedScope = 'ALL';
 const articleQuizPicks: Record<string, Record<number, number>> = {};
 
@@ -85,15 +84,40 @@ function renderMarkedParagraphs(marked: string, notes: ArticleNote[]): string {
     .join(' ');
 }
 
+function renderSentenceTokenSpans(spans: TokenSpan[]): string {
+  const sentences: TokenSpan[][] = [[]];
+  for (const sp of spans) {
+    if (sp.group_id) {
+      sentences[sentences.length - 1].push(sp);
+      continue;
+    }
+    const parts = sp.text.split(/([。！？.!?]+\s*|\n+)/);
+    for (const part of parts) {
+      if (!part) continue;
+      if (/^\n+$/.test(part)) {
+        if (sentences[sentences.length - 1].length > 0) sentences.push([]);
+        continue;
+      }
+      sentences[sentences.length - 1].push({ ...sp, text: part });
+      if (/[。！？.!?]+\s*$/.test(part)) {
+        sentences.push([]);
+      }
+    }
+  }
+  const nonEmpty = sentences.filter((s) => s.some((x) => x.text.trim().length > 0));
+  if (!nonEmpty.length) return renderTokenSpansHtml(spans);
+  return nonEmpty
+    .map((group, idx) => `<span class="jp-sent ${ttsPlayingIdx === idx ? 'playing' : ''}" data-sidx="${idx}">${renderTokenSpansHtml(group)}</span>`)
+    .join(' ');
+}
+
 function stopReaderSpeech(root?: HTMLElement): void {
-  ttsStopped = true;
-  ttsPaused = false;
   ttsPlayingIdx = -1;
-  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  ttsPlayer.stop();
   root?.querySelectorAll('.jp-sent.playing').forEach((el) => el.classList.remove('playing'));
 }
 
-export async function renderReader(root: HTMLElement): Promise<void> {
+export async function renderReader(root: HTMLElement, navigate?: (r: RouteId) => void): Promise<void> {
   const pack = store.activePack;
   if (!pack) return;
   const packId = pack.manifest.id;
@@ -157,6 +181,7 @@ export async function renderReader(root: HTMLElement): Promise<void> {
       </div>
       <div class="row">
         <button class="btn sm" id="toggle-drawer">${showListDrawer ? 'Ẩn danh sách bài' : `📚 Chọn bài (${filtered.length})`}</button>
+        ${navigate ? `<button class="btn sm" id="open-books-shortcut">📕 Đọc EPUB / TXT</button>` : ''}
         <input class="input" id="lookup-input" placeholder="Tra nhanh từ..." style="width:150px" />
         <button class="btn sm primary" id="lookup-btn">Tra từ</button>
       </div>
@@ -267,7 +292,7 @@ export async function renderReader(root: HTMLElement): Promise<void> {
             ${
               hasMarked && current?.marked_body
                 ? renderMarkedParagraphs(current.marked_body, current.notes || [])
-                : renderTokenSpansHtml(spans)
+                : renderSentenceTokenSpans(spans)
             }
           </div>
           ${
@@ -371,7 +396,12 @@ export async function renderReader(root: HTMLElement): Promise<void> {
     </div>
   `;
 
-  const reload = () => void renderReader(root);
+  const reload = () => void renderReader(root, navigate);
+
+  root.querySelector('#open-books-shortcut')?.addEventListener('click', () => {
+    store.subIntent = 'media_books';
+    navigate?.('media');
+  });
 
   root.querySelector('#toggle-drawer')?.addEventListener('click', () => {
     showListDrawer = !showListDrawer;
@@ -407,6 +437,7 @@ export async function renderReader(root: HTMLElement): Promise<void> {
       noteTypeFilter = 'all';
       showTrans = false;
       showQuizAnswers = false;
+      if (isMobileViewport()) showListDrawer = false;
       reload();
     });
   });
@@ -443,61 +474,66 @@ export async function renderReader(root: HTMLElement): Promise<void> {
     reload();
   });
 
-  // Sentence-by-sentence TTS playback
-  const speakIndex = (idx: number, singleLoop = false) => {
-    if (idx < 0 || idx >= sentences.length) {
+  // Sentence-by-sentence TTS playback via unified cross-platform ttsPlayer (Desktop, Android, Web)
+  const domSentences = Array.from(root.querySelectorAll<HTMLElement>('#reader-content .jp-sent')).map((el) =>
+    (el.textContent || '').trim(),
+  );
+  const queueSentences = domSentences.length ? domSentences : sentences;
+
+  const highlightActiveSentence = (sourceIdx: number) => {
+    ttsPlayingIdx = sourceIdx;
+    root.querySelectorAll<HTMLElement>('#reader-content .jp-sent').forEach((el) => {
+      const active = Number(el.dataset.sidx) === sourceIdx;
+      el.classList.toggle('playing', active);
+      if (active) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    });
+  };
+
+  const speakIndex = (idx: number) => {
+    if (idx < 0 || idx >= queueSentences.length) {
       stopReaderSpeech(root);
       return;
     }
-    if (!('speechSynthesis' in window)) {
-      showToast('Thiết bị không hỗ trợ TTS');
-      return;
-    }
-    ttsStopped = false;
-    ttsPaused = false;
-    ttsPlayingIdx = idx;
-    root.querySelectorAll('.jp-sent').forEach((el) => {
-      el.classList.toggle('playing', Number((el as HTMLElement).dataset.sidx) === idx);
+    void ttsPlayer.playFromSourceIndex(queueSentences, idx, {
+      title: usingCustom ? 'Văn bản tự dán' : current?.title || 'Đọc hiểu',
+      bcp47: pack.manifest.tts.bcp47,
+      rate: ttsRate,
+      loopSingle: ttsLoop,
+      onChunkChange: (_, chunk) => highlightActiveSentence(chunk.sourceIdx),
+      onStateChange: (st) => {
+        if (st === 'idle') {
+          ttsPlayingIdx = -1;
+          root.querySelectorAll('.jp-sent.playing').forEach((el) => el.classList.remove('playing'));
+        }
+      },
     });
-    window.speechSynthesis.cancel();
-    const utt = new SpeechSynthesisUtterance(sentences[idx]);
-    utt.lang = pack.manifest.tts.bcp47;
-    utt.rate = ttsRate;
-    const voices = window.speechSynthesis.getVoices();
-    const match = voices.find((v) => v.lang.toLowerCase().startsWith(pack.manifest.tts.bcp47.slice(0, 2).toLowerCase()));
-    if (match) utt.voice = match;
-    utt.onend = () => {
-      if (ttsStopped || ttsPaused) return;
-      if (ttsLoop || singleLoop) speakIndex(idx, singleLoop);
-      else speakIndex(idx + 1, false);
-    };
-    window.speechSynthesis.speak(utt);
   };
 
-  root.querySelector('#tts-play-all')?.addEventListener('click', () => speakIndex(0, false));
+  root.querySelector('#tts-play-all')?.addEventListener('click', () => speakIndex(0));
   root.querySelector('#tts-pause')?.addEventListener('click', () => {
-    if (!('speechSynthesis' in window)) return;
-    if (ttsPaused) {
-      ttsPaused = false;
-      window.speechSynthesis.resume();
-    } else {
-      ttsPaused = true;
-      window.speechSynthesis.pause();
-    }
+    ttsPlayer.togglePause();
+    const st = ttsPlayer.getState().state;
+    const btn = root.querySelector('#tts-pause');
+    if (btn) btn.textContent = st === 'paused' ? '▶ Tiếp tục' : '⏸ Tạm dừng';
   });
   root.querySelector('#tts-stop')?.addEventListener('click', () => stopReaderSpeech(root));
   root.querySelector('#tts-loop')?.addEventListener('click', () => {
     ttsLoop = !ttsLoop;
+    ttsPlayer.setLoopSingle(ttsLoop);
     root.querySelector('#tts-loop')?.classList.toggle('primary', ttsLoop);
   });
   root.querySelector<HTMLSelectElement>('#tts-rate')?.addEventListener('change', (e) => {
     ttsRate = Number((e.target as HTMLSelectElement).value) || 0.95;
+    ttsPlayer.setRate(ttsRate);
   });
 
   root.querySelectorAll<HTMLElement>('.jp-sent').forEach((sp) => {
     sp.addEventListener('click', (ev) => {
       if ((ev.target as HTMLElement).closest('.mark-num, .token-span')) return;
-      speakIndex(Number(sp.dataset.sidx), false);
+      if ((window.getSelection()?.toString().trim() || '').length > 0) return;
+      speakIndex(Number(sp.dataset.sidx));
     });
   });
 

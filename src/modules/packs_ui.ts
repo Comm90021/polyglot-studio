@@ -1,14 +1,54 @@
+import { api } from '../core/bridge';
 import { store } from '../core/store';
 import { esc, showToast } from '../core/ui';
 
+export const APP_VERSION = '0.2.2';
+const RELEASES_API_URL = 'https://api.github.com/repos/Comm90021/polyglot-studio/releases/tags/latest-dev';
+
+interface ReleaseAssetInfo {
+  name: string;
+  url: string;
+  size: number;
+  version: string;
+}
+
+let updateCheckStatus = '';
+let updateAssets: ReleaseAssetInfo[] = [];
+let updateLatestVer = '';
+let checkingUpdate = false;
+let lastBackupJson = '';
+
+export function compareSemver(a: string, b: string): number {
+  const pa = a.replace(/^v/i, '').split('.').map((x) => Number(x) || 0);
+  const pb = b.replace(/^v/i, '').split('.').map((x) => Number(x) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
+    const da = pa[i] || 0;
+    const db = pb[i] || 0;
+    if (da > db) return 1;
+    if (da < db) return -1;
+  }
+  return 0;
+}
+
+function parseAssetVersion(name: string): string {
+  const m = name.match(/(\d+\.\d+\.\d+)/);
+  return m ? m[1] : '';
+}
+
+function formatMb(bytes: number): string {
+  if (!bytes) return '';
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export async function renderPacksUi(root: HTMLElement, onPackChange: () => void): Promise<void> {
   const activeId = store.activePack?.manifest.id;
+  const reload = () => void renderPacksUi(root, onPackChange);
 
   root.innerHTML = `
     <div class="page-header">
       <div>
         <h1 class="page-title">Gói Ngôn Ngữ & Cài đặt</h1>
-        <div class="muted">Thêm ngôn ngữ mới bằng cách nhân bản thư mục <code>packs/_template</code> thành <code>packs/&lt;lang&gt;</code> — không cần sửa code lõi!</div>
+        <div class="muted">Phiên bản <b>v${APP_VERSION}</b> · Thêm ngôn ngữ mới bằng cách nhân bản <code>packs/_template</code> thành <code>packs/&lt;lang&gt;</code></div>
       </div>
     </div>
 
@@ -34,6 +74,65 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
             </div>`;
         })
         .join('')}
+    </div>
+
+    <div class="grid-cards">
+      <div class="card">
+        <h3>🔄 Cập nhật bản mới (không xóa bản cũ)</h3>
+        <div class="muted" style="margin-bottom:10px">
+          Đang chạy: <b>Polyglot Studio v${APP_VERSION}</b>. Trên Windows bạn có thể dùng file <code>CapNhat-PolyglotStudio.bat</code> hoặc bản vá <code>win64-update.zip</code> (~15 MB) để cập nhật đè ngay mà giữ nguyên dữ liệu học & gói âm thanh cũ.
+        </div>
+        <div class="row" style="margin-bottom:10px">
+          <button class="btn primary sm" id="upd-check-btn" ${checkingUpdate ? 'disabled' : ''}>${checkingUpdate ? '⏳ Đang kiểm tra...' : '🔍 Kiểm tra bản mới nhất'}</button>
+          <a class="btn sm" href="https://github.com/Comm90021/polyglot-studio/releases/tag/latest-dev" target="_blank" rel="noopener noreferrer">🌐 Mở trang Releases</a>
+        </div>
+        ${updateCheckStatus ? `<div style="font-size:13px;margin-bottom:8px">${updateCheckStatus}</div>` : ''}
+        ${
+          updateAssets.length > 0
+            ? `<div style="display:grid;gap:6px">
+                ${updateAssets
+                  .map(
+                    (a) => `
+                  <div class="row" style="padding:6px 8px;border-radius:8px;background:var(--surface-2);font-size:12.5px">
+                    <div style="min-width:0;flex:1">
+                      <b>${esc(a.name)}</b>
+                      <span class="muted">${a.version ? ` · v${esc(a.version)}` : ''}${a.size ? ` · ${formatMb(a.size)}` : ''}</span>
+                    </div>
+                    <a class="btn sm primary" href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">⬇ Tải</a>
+                  </div>`,
+                  )
+                  .join('')}
+              </div>`
+            : ''
+        }
+      </div>
+
+      <div class="card">
+        <h3>💾 Sao lưu & Khôi phục tiến độ</h3>
+        <div class="muted" style="margin-bottom:10px">
+          Xuất toàn bộ thẻ SRS, từ đã thuộc/từ đỏ, câu sai, sao đánh dấu, lịch sử thi thử & tiến độ đọc thành 1 file <code>.json</code> để chuyển máy hoặc phòng hờ trước khi cài đè APK.
+        </div>
+        <div class="row" style="margin-bottom:10px">
+          <button class="btn primary sm" id="bk-export">⬇ Xuất sao lưu (.json)</button>
+          <label class="btn sm">
+            📂 Nhập & Gộp (.json)
+            <input type="file" id="bk-import-merge" accept=".json,application/json" style="display:none" />
+          </label>
+          <label class="btn sm danger">
+            ♻️ Khôi phục (ghi đè)
+            <input type="file" id="bk-import-replace" accept=".json,application/json" style="display:none" />
+          </label>
+        </div>
+        ${
+          lastBackupJson
+            ? `<details open>
+                <summary class="muted" style="cursor:pointer;font-size:12px">Xem / Copy nhanh JSON sao lưu (dự phòng cho điện thoại)</summary>
+                <textarea class="textarea" id="bk-preview" readonly style="margin-top:6px;min-height:80px;font-size:11px">${esc(lastBackupJson)}</textarea>
+                <button class="btn sm" id="bk-copy" style="margin-top:6px">📋 Copy JSON</button>
+              </details>`
+            : ''
+        }
+      </div>
     </div>
 
     <div class="card">
@@ -76,6 +175,104 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
       showToast(`Đã chuyển sang gói: ${id}`);
       onPackChange();
     });
+  });
+
+  root.querySelector('#upd-check-btn')?.addEventListener('click', async () => {
+    checkingUpdate = true;
+    updateCheckStatus = '';
+    reload();
+    try {
+      const rel = await api.fetchWebJson(RELEASES_API_URL);
+      const rawAssets: Array<{ name: string; browser_download_url: string; size: number }> = Array.isArray(rel?.assets)
+        ? rel.assets
+        : [];
+      const mapped: ReleaseAssetInfo[] = rawAssets.map((a) => ({
+        name: String(a.name || ''),
+        url: String(a.browser_download_url || ''),
+        size: Number(a.size || 0),
+        version: parseAssetVersion(String(a.name || '')),
+      }));
+      const versions = mapped.map((a) => a.version).filter(Boolean).sort(compareSemver);
+      updateLatestVer = versions[versions.length - 1] || '';
+
+      // Keep latest version assets + APK + standalone updater .bat
+      updateAssets = mapped.filter(
+        (a) =>
+          a.name.endsWith('.bat') ||
+          a.name.endsWith('.apk') ||
+          !a.version ||
+          !updateLatestVer ||
+          a.version === updateLatestVer,
+      );
+
+      if (updateLatestVer && compareSemver(updateLatestVer, APP_VERSION) > 0) {
+        updateCheckStatus = `<span class="ok"><b>🎉 Có bản mới v${esc(updateLatestVer)}!</b> Tải file cập nhật bên dưới (không cần xóa bản cũ).</span>`;
+      } else {
+        updateCheckStatus = `<span class="ok">✓ Bạn đang dùng phiên bản mới nhất (v${APP_VERSION}).</span>`;
+      }
+    } catch (err) {
+      updateCheckStatus = `<span class="bad">Không kiểm tra được bản mới: ${esc(err instanceof Error ? err.message : String(err))}</span>`;
+    } finally {
+      checkingUpdate = false;
+      reload();
+    }
+  });
+
+  root.querySelector('#bk-export')?.addEventListener('click', async () => {
+    try {
+      const json = await api.exportProgressBackup();
+      lastBackupJson = json;
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `polyglot-studio-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      showToast('Đã tạo file sao lưu tiến độ!');
+      reload();
+    } catch (err) {
+      showToast(`Lỗi xuất sao lưu: ${String(err)}`);
+    }
+  });
+
+  root.querySelector('#bk-copy')?.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(lastBackupJson);
+      showToast('Đã copy JSON sao lưu');
+    } catch {
+      const ta = root.querySelector<HTMLTextAreaElement>('#bk-preview');
+      ta?.select();
+      showToast('Hãy giữ chọn để copy từ ô JSON');
+    }
+  });
+
+  const handleImport = async (input: HTMLInputElement, mode: 'merge' | 'replace') => {
+    const file = input.files?.[0];
+    if (!file) return;
+    if (mode === 'replace' && !window.confirm('Khôi phục ghi đè sẽ thay toàn bộ tiến độ hiện tại bằng file này. Tiếp tục?')) {
+      input.value = '';
+      return;
+    }
+    try {
+      const text = await file.text();
+      const msg = await api.importProgressBackup(text, mode);
+      showToast(msg);
+      onPackChange();
+    } catch (err) {
+      showToast(`Lỗi khôi phục: ${String(err)}`);
+    } finally {
+      input.value = '';
+    }
+  };
+
+  root.querySelector<HTMLInputElement>('#bk-import-merge')?.addEventListener('change', (e) => {
+    void handleImport(e.target as HTMLInputElement, 'merge');
+  });
+  root.querySelector<HTMLInputElement>('#bk-import-replace')?.addEventListener('change', (e) => {
+    void handleImport(e.target as HTMLInputElement, 'replace');
   });
 
   root.querySelector('#set-save')?.addEventListener('click', () => {

@@ -77,7 +77,7 @@ async function renderShell() {
       await renderVocab(viewRoot);
       break;
     case 'reader':
-      await renderReader(viewRoot);
+      await renderReader(viewRoot, navigate);
       break;
     case 'exam':
       await renderExam(viewRoot);

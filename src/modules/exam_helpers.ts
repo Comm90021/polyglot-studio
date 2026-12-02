@@ -1,9 +1,11 @@
 import { api } from '../core/bridge';
 import {
   PLACEHOLDER_OPTION_TEXT,
+  cleanExamTextForSpeech,
   getSharedOptionImg,
   groupQuestionsByPassage,
   isListeningPrintedOptions,
+  renderSafeExamHtml,
 } from '../core/exam_logic';
 import { esc, showToast, speakText } from '../core/ui';
 import type { ExamPaper, ExamQuestion } from '../core/types';
@@ -67,7 +69,7 @@ export function renderSingleQuestionHtml(q: ExamQuestion, opts: QuestionRenderOp
       ${
         isListening && !opts.revealAnswer
           ? `<div class="muted" style="margin-bottom:8px">${printed ? 'Nghe câu hỏi rồi chọn đáp án — đề thật chỉ in các lựa chọn.' : 'Nghe rồi chọn đáp án — đề thật không in câu hỏi lẫn lựa chọn ở phần này.'}</div>`
-          : `<div class="lang-text" style="margin-bottom:8px">${q.prompt_html || (isListening ? '（nghe câu hỏi trong audio）' : '')}</div>`
+          : `<div class="lang-text" style="margin-bottom:8px">${q.prompt_html ? renderSafeExamHtml(q.prompt_html, { preserveNewlines: true }) : isListening ? '（nghe câu hỏi trong audio）' : ''}</div>`
       }
 
       ${
@@ -91,7 +93,7 @@ export function renderSingleQuestionHtml(q: ExamQuestion, opts: QuestionRenderOp
             const disabled = opts.revealAnswer && !opts.allowPickAfterReveal ? 'disabled' : '';
             return `
               <button class="${cls}" ${disabled} data-pick="${optNo}" data-qid="${esc(q.id)}" data-sec="${esc(opts.sectionKey)}" data-grp="${opts.groupNo}" data-ans="${q.answer_index}">
-                <b>${optNo}.</b> ${showText ? `<span class="lang-text" style="font-size:15px">${esc(op.text)}</span>` : ''}
+                <b>${optNo}.</b> ${showText ? `<span class="lang-text" style="font-size:15px">${renderSafeExamHtml(op.text)}</span>` : ''}
                 ${showChoiceContent && !sharedImg && op.img ? `<div style="margin-top:6px"><img class="exam-img" data-asset-img="${esc(op.img)}" alt="Đáp án ${optNo}" /></div>` : ''}
                 ${opts.revealAnswer && op.meaning ? `<div class="muted" style="margin-top:3px">→ ${esc(op.meaning)}${op.reason ? ` — ${esc(op.reason)}` : ''}</div>` : ''}
               </button>`;
@@ -108,9 +110,9 @@ export function renderSingleQuestionHtml(q: ExamQuestion, opts: QuestionRenderOp
                   : `<div style="margin-bottom:6px"><b>Đáp án đúng: ${q.answer_index}</b></div>`
               }
               ${q.prompt_vi ? `<div><b>Dịch:</b> ${esc(q.prompt_vi)}</div>` : ''}
-              ${q.cue_text ? `<div><b>Câu dẫn trong bài:</b> <span class="lang-text" style="font-size:14px">${esc(q.cue_text)}</span></div>` : ''}
-              ${q.grammar_note ? `<div><b>Ghi chú:</b> ${esc(q.grammar_note)}</div>` : ''}
-              ${q.explanation ? `<div class="muted" style="margin-top:4px">${esc(q.explanation)}</div>` : ''}
+              ${q.cue_text ? `<div><b>Câu dẫn trong bài:</b> <span class="lang-text" style="font-size:14px">${renderSafeExamHtml(q.cue_text)}</span></div>` : ''}
+              ${q.grammar_note ? `<div><b>Ghi chú:</b> ${renderSafeExamHtml(q.grammar_note)}</div>` : ''}
+              ${q.explanation ? `<div class="muted" style="margin-top:4px">${renderSafeExamHtml(q.explanation)}</div>` : ''}
               ${q.traps_vi ? `<div class="muted" style="margin-top:4px"><b>Bẫy thường gặp:</b> ${esc(q.traps_vi)}</div>` : ''}
               <div class="row" style="margin-top:8px">
                 ${opts.showUnderstoodBtn && opts.isWrong ? `<button class="btn sm success" data-understood-q="${esc(q.id)}">✓ Đã hiểu (bỏ khỏi Câu sai)</button>` : ''}
@@ -152,7 +154,7 @@ export function renderPassagesAndQuestionsHtml(
         <div class="passage-block">
           <details class="card exam-passage" open>
             <summary style="font-weight:700;cursor:pointer">📄 Bài đọc</summary>
-            <div class="lang-text passage-body">${b.passageHtml}</div>
+            <div class="lang-text passage-body">${renderSafeExamHtml(b.passageHtml)}</div>
             ${
               revealTransInPassages && b.passageVi
                 ? `<details style="margin-top:10px"><summary class="muted" style="cursor:pointer">Bản dịch bài đọc</summary><div class="muted" style="white-space:pre-line;margin-top:6px;line-height:1.6">${esc(b.passageVi)}</div></details>`
@@ -180,7 +182,7 @@ export function hydrateMediaAssets(
   container.querySelectorAll<HTMLButtonElement>('[data-qspeak]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const card = btn.closest('[data-q]');
-      const rawText = card?.querySelector('.lang-text')?.textContent || '';
+      const rawText = cleanExamTextForSpeech(card?.querySelector('.lang-text')?.textContent || '');
       if (rawText) speakText(rawText, bcp47);
       else showToast('Không có văn bản để đọc');
     });

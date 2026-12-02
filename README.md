@@ -61,3 +61,7 @@ npm run tauri android build
 2. Chỉnh `manifest.json` (`script_type`, `levels`, `tts`), `highlight_rules.json` (các nhóm màu), `exam_blueprint.json`, `sources.json`.
 3. Đưa dữ liệu vào `sample_seed.json` hoặc build thành `packs/zh/content.sqlite` theo `packs/_schema/content_db.sql`.
 4. Khởi động lại app và chọn gói `zh` trong tab **Gói & Cài đặt** — toàn bộ SRS, Quét lưới, Đọc tô màu, Luyện đề và Dự đoán đỗ tự hoạt động mà không cần sửa code lõi!
+
+## 7. Cập nhật lên bản mới mà không cần xóa bản cũ
+- **Windows (cập nhật nhanh ~15 MB)**: Tải `CapNhat-PolyglotStudio.bat` (hoặc `PolyglotStudio-<version>-win64-update.zip`) trên GitHub Releases rồi chạy. Script tự tìm thư mục đã cài, thay riêng `polyglot-studio.exe` và giữ nguyên toàn bộ `packs/` lẫn dữ liệu học (`progress.sqlite`). Hoặc chạy trực tiếp file `-setup.exe` mới để cài đè.
+- **Android**: Luôn dùng nút **Xuất sao lưu (`.json`)** trong tab **Gói & Cài đặt** trước khi cập nhật. Để file `.apk` cài đè trực tiếp không cần gỡ bản cũ trên mọi lần build CI, hãy cấu hình 3 GitHub Secrets cố định: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS`.

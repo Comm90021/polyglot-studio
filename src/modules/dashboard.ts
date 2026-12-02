@@ -85,6 +85,7 @@ export async function renderDashboard(root: HTMLElement, navigate: (r: RouteId) 
         <button class="btn" data-go="exam" data-intent="exam_draw">🎲 Bốc đề ngẫu nhiên</button>
         <button class="btn" data-go="exam" data-intent="exam_wrong">❌ Ôn câu sai</button>
         <button class="btn" data-go="media">📰 Báo, Nguồn đọc & AI</button>
+        <button class="btn" data-go="media" data-intent="media_books">📕 Đọc truyện EPUB / TXT</button>
         <button class="btn" data-go="packs">🧩 Gói ngôn ngữ</button>
       </div>
     </div>

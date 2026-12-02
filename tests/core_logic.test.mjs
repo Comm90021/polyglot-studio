@@ -10,13 +10,18 @@ import {
   wikiPageUrl,
 } from '../src/core/article_extract.ts';
 import {
+  cleanExamTextForSpeech,
   drawMondaiAssignments,
   getSharedOptionImg,
   groupQuestionsByPassage,
   isListeningPrintedOptions,
+  normalizeStarPlaceholders,
+  renderSafeExamHtml,
   rerollMondaiAssignment,
   scoreExamPaper,
 } from '../src/core/exam_logic.ts';
+import { parseTxtBook } from '../src/core/book_parser.ts';
+import { buildTtsChunks } from '../src/core/tts.ts';
 import { tokenizeWithFixedTerms } from '../src/core/fixed_matcher.ts';
 import { VOCAB_MASK_PRESETS, formatQuizView } from '../src/core/vocab_logic.ts';
 
@@ -247,4 +252,49 @@ test('fixed_terms.json loads all 1,427 terms with context-aware boundaries and e
   const examSrc = fs.readFileSync(new URL('../src/modules/exam.ts', import.meta.url), 'utf-8');
   const examHelperSrc = fs.readFileSync(new URL('../src/modules/exam_helpers.ts', import.meta.url), 'utf-8');
   assert.equal(/tokenizeText|lookupFixedTerms|tokenizeWithFixedTerms/.test(examSrc + examHelperSrc), false);
+});
+
+test('renderSafeExamHtml fixes star PUA glyphs and preserves <u> formatting safely', () => {
+  const starRaw = 'A「どこまで進んだ?」\nB「問題を \ue000 \ue000 \ue001 \ue000 終わったよ。」';
+  assert.equal(normalizeStarPlaceholders(starRaw), 'A「どこまで進んだ?」\nB「問題を ＿＿ ＿＿ ＿★＿ ＿＿ 終わったよ。」');
+
+  const starHtml = renderSafeExamHtml(starRaw, { preserveNewlines: true });
+  assert.match(starHtml, /<br \/>/);
+  assert.match(starHtml, /class="star-blank"/);
+  assert.match(starHtml, /class="star-mark"/);
+  assert.equal(/[\ue000\ue001]/.test(starHtml), false);
+
+  // Mondai 6 option & broken <u>Ex<u> auto-repair + safe escaping of angle brackets
+  const optHtml = renderSafeExamHtml('友達に<u>取材</u>しました。<u>Ex<u> 「<団体割引>」');
+  assert.match(optHtml, /<u>取材<\/u>/);
+  assert.match(optHtml, /<u>Ex<\/u>/);
+  assert.match(optHtml, /&lt;団体割引&gt;/);
+
+  const spoken = cleanExamTextForSpeech('<u>とりあえず</u>問題を \ue000 \ue001 終わった。');
+  assert.equal(/[\ue000\ue001<>＿★]/.test(spoken), false);
+  assert.match(spoken, /とりあえず/);
+});
+
+test('buildTtsChunks splits long Japanese paragraphs under native TTS limits', () => {
+  const longPara = `${'日本語の勉強を毎日続けています。'.repeat(40)}`;
+  const chunks = buildTtsChunks(['**きっかけ**[1]は小さな本でした。', longPara], 200);
+  assert.ok(chunks.length >= 4);
+  assert.equal(chunks[0].text, 'きっかけは小さな本でした。');
+  assert.ok(chunks.every((c) => c.text.length <= 200));
+});
+
+test('parseTxtBook decodes Aozora ruby and splits chapters cleanly', () => {
+  const sampleTxt = [
+    '第1章 出発',
+    '｜東京《とうきょう》の朝は静かだった。',
+    '第2章 再会',
+    '友人《ゆうじん》と駅で会った。',
+  ].join('\n');
+  const book = parseTxtBook('my-story.txt', new TextEncoder().encode(sampleTxt));
+  assert.equal(book.title, 'my-story');
+  assert.equal(book.format, 'txt');
+  assert.equal(book.chapters.length, 2);
+  assert.equal(book.chapters[0].title, '第1章 出発');
+  assert.equal(book.chapters[0].blocks[1].text, '東京の朝は静かだった。');
+  assert.match(book.chapters[0].blocks[1].rubyHtml || '', /<ruby>東京/);
 });

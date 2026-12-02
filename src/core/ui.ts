@@ -1,4 +1,5 @@
 import { api } from './bridge';
+import { setTtsNotifier, speakOnce } from './tts';
 import type { DictEntry, FixedTerm, TokenSpan } from './types';
 
 export type FixedScope = 'ALL' | 'N3_N1' | 'N2_N1';
@@ -21,19 +22,10 @@ export function showToast(msg: string): void {
   setTimeout(() => el.remove(), 2200);
 }
 
+setTtsNotifier(showToast);
+
 export function speakText(text: string, bcp47 = 'ja-JP', rate = 1.0): void {
-  if (!('speechSynthesis' in window) || !text.trim()) {
-    showToast('Trình duyệt không hỗ trợ TTS');
-    return;
-  }
-  window.speechSynthesis.cancel();
-  const utt = new SpeechSynthesisUtterance(text);
-  utt.lang = bcp47;
-  utt.rate = rate;
-  const voices = window.speechSynthesis.getVoices();
-  const match = voices.find((v) => v.lang.toLowerCase().startsWith(bcp47.slice(0, 2).toLowerCase()));
-  if (match) utt.voice = match;
-  window.speechSynthesis.speak(utt);
+  void speakOnce(text, bcp47, rate);
 }
 
 export function fixedScopeToLevels(scope: FixedScope): string[] | undefined {

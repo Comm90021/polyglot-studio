@@ -1547,3 +1547,422 @@ pub fn lookup_fixed_terms(content: &Connection, term: &str) -> Result<Vec<FixedT
         .map_err(|e| e.to_string())?;
     Ok(rows.filter_map(Result::ok).collect())
 }
+
+pub fn export_progress_json(progress: &Connection) -> Result<String, String> {
+    let mut srs_cards = Vec::new();
+    {
+        let mut stmt = progress
+            .prepare(
+                "SELECT pack_id, item_id, item_type, term, reading, meaning, extra, box, ease, interval_days, due_date, lapses, updated_at FROM srs_cards",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(serde_json::json!({
+                    "pack_id": r.get::<_, String>(0)?,
+                    "item_id": r.get::<_, String>(1)?,
+                    "item_type": r.get::<_, String>(2)?,
+                    "term": r.get::<_, String>(3)?,
+                    "reading": r.get::<_, String>(4)?,
+                    "meaning": r.get::<_, String>(5)?,
+                    "extra": r.get::<_, String>(6)?,
+                    "box": r.get::<_, i32>(7)?,
+                    "ease": r.get::<_, f64>(8)?,
+                    "interval_days": r.get::<_, i32>(9)?,
+                    "due_date": r.get::<_, String>(10)?,
+                    "lapses": r.get::<_, i32>(11)?,
+                    "updated_at": r.get::<_, String>(12)?,
+                }))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows.flatten() {
+            srs_cards.push(row);
+        }
+    }
+
+    let mut vocab_marks = Vec::new();
+    {
+        let mut stmt = progress
+            .prepare("SELECT pack_id, vocab_id, status, updated_at FROM vocab_marks")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(serde_json::json!({
+                    "pack_id": r.get::<_, String>(0)?,
+                    "vocab_id": r.get::<_, String>(1)?,
+                    "status": r.get::<_, String>(2)?,
+                    "updated_at": r.get::<_, String>(3)?,
+                }))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows.flatten() {
+            vocab_marks.push(row);
+        }
+    }
+
+    let mut question_status = Vec::new();
+    {
+        let mut stmt = progress
+            .prepare(
+                "SELECT pack_id, question_id, exam_id, section_key, group_no, last_selected, is_correct, is_wrong, starred, attempts_count, updated_at FROM question_status",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(serde_json::json!({
+                    "pack_id": r.get::<_, String>(0)?,
+                    "question_id": r.get::<_, String>(1)?,
+                    "exam_id": r.get::<_, String>(2)?,
+                    "section_key": r.get::<_, String>(3)?,
+                    "group_no": r.get::<_, i32>(4)?,
+                    "last_selected": r.get::<_, Option<i32>>(5)?,
+                    "is_correct": r.get::<_, i32>(6)?,
+                    "is_wrong": r.get::<_, i32>(7)?,
+                    "starred": r.get::<_, i32>(8)?,
+                    "attempts_count": r.get::<_, i32>(9)?,
+                    "updated_at": r.get::<_, String>(10)?,
+                }))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows.flatten() {
+            question_status.push(row);
+        }
+    }
+
+    let mut article_progress = Vec::new();
+    {
+        let mut stmt = progress
+            .prepare("SELECT pack_id, article_id, read_done, quiz_score, updated_at FROM article_progress")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(serde_json::json!({
+                    "pack_id": r.get::<_, String>(0)?,
+                    "article_id": r.get::<_, String>(1)?,
+                    "read_done": r.get::<_, i32>(2)?,
+                    "quiz_score": r.get::<_, i32>(3)?,
+                    "updated_at": r.get::<_, String>(4)?,
+                }))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows.flatten() {
+            article_progress.push(row);
+        }
+    }
+
+    let mut mock_results = Vec::new();
+    {
+        let mut stmt = progress
+            .prepare(
+                "SELECT pack_id, exam_id, title, mode, total_score, max_score, passed, section_scores_json, picks_json, config_json, duration_sec, created_at FROM mock_results",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(serde_json::json!({
+                    "pack_id": r.get::<_, String>(0)?,
+                    "exam_id": r.get::<_, String>(1)?,
+                    "title": r.get::<_, String>(2)?,
+                    "mode": r.get::<_, String>(3)?,
+                    "total_score": r.get::<_, i32>(4)?,
+                    "max_score": r.get::<_, i32>(5)?,
+                    "passed": r.get::<_, i32>(6)?,
+                    "section_scores_json": r.get::<_, String>(7)?,
+                    "picks_json": r.get::<_, String>(8)?,
+                    "config_json": r.get::<_, String>(9)?,
+                    "duration_sec": r.get::<_, i32>(10)?,
+                    "created_at": r.get::<_, String>(11)?,
+                }))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows.flatten() {
+            mock_results.push(row);
+        }
+    }
+
+    let mut attempts = Vec::new();
+    {
+        let mut stmt = progress
+            .prepare(
+                "SELECT pack_id, exam_id, section_key, group_no, question_id, selected_index, is_correct, elapsed_ms, created_at FROM attempts",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(serde_json::json!({
+                    "pack_id": r.get::<_, String>(0)?,
+                    "exam_id": r.get::<_, String>(1)?,
+                    "section_key": r.get::<_, String>(2)?,
+                    "group_no": r.get::<_, i32>(3)?,
+                    "question_id": r.get::<_, String>(4)?,
+                    "selected_index": r.get::<_, i32>(5)?,
+                    "is_correct": r.get::<_, i32>(6)?,
+                    "elapsed_ms": r.get::<_, i32>(7)?,
+                    "created_at": r.get::<_, String>(8)?,
+                }))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows.flatten() {
+            attempts.push(row);
+        }
+    }
+
+    let mut app_settings = Vec::new();
+    {
+        let mut stmt = progress
+            .prepare("SELECT key, value FROM app_settings")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(serde_json::json!({
+                    "key": r.get::<_, String>(0)?,
+                    "value": r.get::<_, String>(1)?,
+                }))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows.flatten() {
+            app_settings.push(row);
+        }
+    }
+
+    let payload = serde_json::json!({
+        "format": "polyglot-backup-v1",
+        "exported_at": Utc::now().to_rfc3339(),
+        "srs_cards": srs_cards,
+        "vocab_marks": vocab_marks,
+        "question_status": question_status,
+        "article_progress": article_progress,
+        "mock_results": mock_results,
+        "attempts": attempts,
+        "app_settings": app_settings,
+    });
+    serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())
+}
+
+pub fn import_progress_json(progress: &mut Connection, json_str: &str, mode: &str) -> Result<String, String> {
+    let val: Value = serde_json::from_str(json_str)
+        .map_err(|e| format!("File sao lưu JSON không hợp lệ: {}", e))?;
+    let replace = mode == "replace";
+    let tx = progress.transaction().map_err(|e| e.to_string())?;
+
+    if replace {
+        for tbl in [
+            "srs_cards",
+            "vocab_marks",
+            "question_status",
+            "article_progress",
+            "mock_results",
+            "attempts",
+            "app_settings",
+        ] {
+            tx.execute(&format!("DELETE FROM {}", tbl), [])
+                .map_err(|e| e.to_string())?;
+        }
+    }
+
+    let mut srs_n = 0usize;
+    if let Some(arr) = val.get("srs_cards").and_then(|v| v.as_array()) {
+        for item in arr {
+            tx.execute(
+                "INSERT INTO srs_cards(pack_id, item_id, item_type, term, reading, meaning, extra, box, ease, interval_days, due_date, lapses, updated_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)
+                 ON CONFLICT(pack_id, item_id) DO UPDATE SET
+                   item_type = excluded.item_type,
+                   term = excluded.term,
+                   reading = excluded.reading,
+                   meaning = excluded.meaning,
+                   extra = excluded.extra,
+                   box = excluded.box,
+                   ease = excluded.ease,
+                   interval_days = excluded.interval_days,
+                   due_date = excluded.due_date,
+                   lapses = excluded.lapses,
+                   updated_at = excluded.updated_at
+                 WHERE excluded.updated_at >= srs_cards.updated_at",
+                params![
+                    item["pack_id"].as_str().unwrap_or("ja"),
+                    item["item_id"].as_str().unwrap_or(""),
+                    item["item_type"].as_str().unwrap_or("vocab"),
+                    item["term"].as_str().unwrap_or(""),
+                    item["reading"].as_str().unwrap_or(""),
+                    item["meaning"].as_str().unwrap_or(""),
+                    item["extra"].as_str().unwrap_or(""),
+                    item["box"].as_i64().unwrap_or(0),
+                    item["ease"].as_f64().unwrap_or(2.5),
+                    item["interval_days"].as_i64().unwrap_or(1),
+                    item["due_date"].as_str().unwrap_or("2026-01-01"),
+                    item["lapses"].as_i64().unwrap_or(0),
+                    item["updated_at"].as_str().unwrap_or("")
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+            srs_n += 1;
+        }
+    }
+
+    let mut marks_n = 0usize;
+    if let Some(arr) = val.get("vocab_marks").and_then(|v| v.as_array()) {
+        for item in arr {
+            tx.execute(
+                "INSERT INTO vocab_marks(pack_id, vocab_id, status, updated_at)
+                 VALUES (?1,?2,?3,?4)
+                 ON CONFLICT(pack_id, vocab_id) DO UPDATE SET
+                   status = excluded.status,
+                   updated_at = excluded.updated_at
+                 WHERE excluded.updated_at >= vocab_marks.updated_at",
+                params![
+                    item["pack_id"].as_str().unwrap_or("ja"),
+                    item["vocab_id"].as_str().unwrap_or(""),
+                    item["status"].as_str().unwrap_or("unknown"),
+                    item["updated_at"].as_str().unwrap_or("")
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+            marks_n += 1;
+        }
+    }
+
+    let mut qs_n = 0usize;
+    if let Some(arr) = val.get("question_status").and_then(|v| v.as_array()) {
+        for item in arr {
+            let last_sel = item.get("last_selected").and_then(|v| v.as_i64());
+            tx.execute(
+                "INSERT INTO question_status(pack_id, question_id, exam_id, section_key, group_no, last_selected, is_correct, is_wrong, starred, attempts_count, updated_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
+                 ON CONFLICT(pack_id, question_id) DO UPDATE SET
+                   starred = MAX(question_status.starred, excluded.starred),
+                   attempts_count = MAX(question_status.attempts_count, excluded.attempts_count),
+                   last_selected = CASE WHEN excluded.updated_at >= question_status.updated_at THEN excluded.last_selected ELSE question_status.last_selected END,
+                   is_correct = CASE WHEN excluded.updated_at >= question_status.updated_at THEN excluded.is_correct ELSE question_status.is_correct END,
+                   is_wrong = CASE WHEN excluded.updated_at >= question_status.updated_at THEN excluded.is_wrong ELSE question_status.is_wrong END,
+                   updated_at = CASE WHEN excluded.updated_at >= question_status.updated_at THEN excluded.updated_at ELSE question_status.updated_at END",
+                params![
+                    item["pack_id"].as_str().unwrap_or("ja"),
+                    item["question_id"].as_str().unwrap_or(""),
+                    item["exam_id"].as_str().unwrap_or(""),
+                    item["section_key"].as_str().unwrap_or(""),
+                    item["group_no"].as_i64().unwrap_or(0),
+                    last_sel,
+                    item["is_correct"].as_i64().unwrap_or(0),
+                    item["is_wrong"].as_i64().unwrap_or(0),
+                    item["starred"].as_i64().unwrap_or(0),
+                    item["attempts_count"].as_i64().unwrap_or(0),
+                    item["updated_at"].as_str().unwrap_or("")
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+            qs_n += 1;
+        }
+    }
+
+    let mut art_n = 0usize;
+    if let Some(arr) = val.get("article_progress").and_then(|v| v.as_array()) {
+        for item in arr {
+            tx.execute(
+                "INSERT INTO article_progress(pack_id, article_id, read_done, quiz_score, updated_at)
+                 VALUES (?1,?2,?3,?4,?5)
+                 ON CONFLICT(pack_id, article_id) DO UPDATE SET
+                   read_done = MAX(article_progress.read_done, excluded.read_done),
+                   quiz_score = MAX(article_progress.quiz_score, excluded.quiz_score),
+                   updated_at = MAX(article_progress.updated_at, excluded.updated_at)",
+                params![
+                    item["pack_id"].as_str().unwrap_or("ja"),
+                    item["article_id"].as_str().unwrap_or(""),
+                    item["read_done"].as_i64().unwrap_or(0),
+                    item["quiz_score"].as_i64().unwrap_or(0),
+                    item["updated_at"].as_str().unwrap_or("")
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+            art_n += 1;
+        }
+    }
+
+    if let Some(arr) = val.get("mock_results").and_then(|v| v.as_array()) {
+        for item in arr {
+            let pid = item["pack_id"].as_str().unwrap_or("ja");
+            let eid = item["exam_id"].as_str().unwrap_or("");
+            let ts = item["created_at"].as_str().unwrap_or("");
+            let exists: i64 = tx
+                .query_row(
+                    "SELECT COUNT(*) FROM mock_results WHERE pack_id = ?1 AND exam_id = ?2 AND created_at = ?3",
+                    params![pid, eid, ts],
+                    |r| r.get(0),
+                )
+                .unwrap_or(0);
+            if exists == 0 {
+                tx.execute(
+                    "INSERT INTO mock_results(pack_id, exam_id, title, mode, total_score, max_score, passed, section_scores_json, picks_json, config_json, duration_sec, created_at)
+                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+                    params![
+                        pid,
+                        eid,
+                        item["title"].as_str().unwrap_or(""),
+                        item["mode"].as_str().unwrap_or("timed"),
+                        item["total_score"].as_i64().unwrap_or(0),
+                        item["max_score"].as_i64().unwrap_or(0),
+                        item["passed"].as_i64().unwrap_or(0),
+                        item["section_scores_json"].as_str().unwrap_or("{}"),
+                        item["picks_json"].as_str().unwrap_or("{}"),
+                        item["config_json"].as_str().unwrap_or("{}"),
+                        item["duration_sec"].as_i64().unwrap_or(0),
+                        ts
+                    ],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
+    }
+
+    if let Some(arr) = val.get("attempts").and_then(|v| v.as_array()) {
+        for item in arr {
+            let pid = item["pack_id"].as_str().unwrap_or("ja");
+            let qid = item["question_id"].as_str().unwrap_or("");
+            let ts = item["created_at"].as_str().unwrap_or("");
+            let exists: i64 = tx
+                .query_row(
+                    "SELECT COUNT(*) FROM attempts WHERE pack_id = ?1 AND question_id = ?2 AND created_at = ?3",
+                    params![pid, qid, ts],
+                    |r| r.get(0),
+                )
+                .unwrap_or(0);
+            if exists == 0 {
+                tx.execute(
+                    "INSERT INTO attempts(pack_id, exam_id, section_key, group_no, question_id, selected_index, is_correct, elapsed_ms, created_at)
+                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                    params![
+                        pid,
+                        item["exam_id"].as_str().unwrap_or(""),
+                        item["section_key"].as_str().unwrap_or(""),
+                        item["group_no"].as_i64().unwrap_or(0),
+                        qid,
+                        item["selected_index"].as_i64().unwrap_or(0),
+                        item["is_correct"].as_i64().unwrap_or(0),
+                        item["elapsed_ms"].as_i64().unwrap_or(0),
+                        ts
+                    ],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
+    }
+
+    if let Some(arr) = val.get("app_settings").and_then(|v| v.as_array()) {
+        for item in arr {
+            tx.execute(
+                "INSERT OR REPLACE INTO app_settings(key, value) VALUES (?1,?2)",
+                params![
+                    item["key"].as_str().unwrap_or(""),
+                    item["value"].as_str().unwrap_or("")
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(format!(
+        "Đã khôi phục {} thẻ SRS, {} dấu từ vựng, {} trạng thái câu hỏi, {} bài đọc.",
+        srs_n, marks_n, qs_n, art_n
+    ))
+}

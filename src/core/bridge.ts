@@ -772,6 +772,88 @@ export const api = {
     const text = await this.fetchWebText(url, 'utf-8');
     return JSON.parse(text) as T;
   },
+
+  async exportProgressBackup(): Promise<string> {
+    const clientState: Record<string, unknown> = {};
+    if (typeof localStorage !== 'undefined') {
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i);
+        if (!key) continue;
+        if (
+          key === 'pg_active_pack' ||
+          key === 'pg_settings' ||
+          key === 'pg_book_progress' ||
+          key.startsWith('pg_art_stars_') ||
+          key.startsWith('pg_media_read_') ||
+          (!isTauri() && key.startsWith('pg_'))
+        ) {
+          const raw = localStorage.getItem(key);
+          if (raw !== null) clientState[key] = raw;
+        }
+      }
+    }
+
+    if (isTauri()) {
+      const dbRaw = await tauriInvoke<string>('export_progress_json');
+      const dbObj = JSON.parse(dbRaw);
+      dbObj.client_state = clientState;
+      return JSON.stringify(dbObj, null, 2);
+    }
+
+    return JSON.stringify(
+      {
+        format: 'polyglot-backup-v1',
+        exported_at: new Date().toISOString(),
+        mode: 'web',
+        client_state: clientState,
+      },
+      null,
+      2,
+    );
+  },
+
+  async importProgressBackup(rawJson: string, mode: 'merge' | 'replace' = 'merge'): Promise<string> {
+    const parsed = JSON.parse(rawJson);
+    if (!parsed || typeof parsed !== 'object') {
+      throw new Error('Nội dung sao lưu JSON không hợp lệ');
+    }
+
+    const clientState = (parsed.client_state || {}) as Record<string, unknown>;
+    if (typeof localStorage !== 'undefined') {
+      if (mode === 'replace') {
+        const toRemove: string[] = [];
+        for (let i = 0; i < localStorage.length; i += 1) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith('pg_')) toRemove.push(k);
+        }
+        toRemove.forEach((k) => localStorage.removeItem(k));
+      }
+      for (const [key, val] of Object.entries(clientState)) {
+        if (typeof val !== 'string' || !key.startsWith('pg_')) continue;
+        if (
+          mode === 'merge' &&
+          (key.startsWith('pg_art_stars_') || key.startsWith('pg_media_read_'))
+        ) {
+          try {
+            const cur = JSON.parse(localStorage.getItem(key) || '[]');
+            const inc = JSON.parse(val);
+            if (Array.isArray(cur) && Array.isArray(inc)) {
+              localStorage.setItem(key, JSON.stringify(Array.from(new Set([...cur, ...inc]))));
+              continue;
+            }
+          } catch {
+            // fallback overwrite
+          }
+        }
+        localStorage.setItem(key, val);
+      }
+    }
+
+    if (isTauri()) {
+      return tauriInvoke<string>('import_progress_json', { jsonStr: rawJson, mode });
+    }
+    return `Đã khôi phục ${Object.keys(clientState).length} mục tiến độ trình duyệt.`;
+  },
 };
 
 const DIRECT_CORS_HOSTS = /\.(?:wikipedia|wikimedia|wikisource)\.org$/;

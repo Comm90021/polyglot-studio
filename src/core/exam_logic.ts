@@ -2,6 +2,44 @@ import type { ExamGroupMeta, ExamOption, ExamPaper, ExamQuestion } from './types
 
 export const PLACEHOLDER_OPTION_TEXT = /^\(hình \d+\)$/;
 
+/** Normalizes legacy PUA star-question glyphs (`\uE000` blank, `\uE001` star) into readable Japanese slots. */
+export function normalizeStarPlaceholders(raw: string): string {
+  return String(raw ?? '')
+    .replace(/\uE000/g, '＿＿')
+    .replace(/\uE001/g, '＿★＿');
+}
+
+/** Escapes arbitrary text while preserving safe inline exam formatting (`<u>`, `<b>`, `<p>`, `<br>`) and star-question slots. */
+export function renderSafeExamHtml(raw: string, opts: { preserveNewlines?: boolean } = {}): string {
+  const escaped = String(raw ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
+  let html = escaped
+    .replace(/&lt;br\s*\/?&gt;/gi, '<br />')
+    .replace(/&lt;p&gt;((?:(?!&lt;\/?p&gt;)[\s\S])*?)&lt;\/p&gt;/gi, '<p>$1</p>')
+    .replace(/&lt;(u|b|strong|em|i)&gt;((?:(?!&lt;\/?\1&gt;)[\s\S])*?)&lt;\/\1&gt;/gi, '<$1>$2</$1>')
+    .replace(/&lt;u&gt;([^&\n]{1,60}?)&lt;u&gt;/gi, '<u>$1</u>')
+    .replace(/\uE000/g, '<span class="star-blank" aria-label="ô trống">＿＿</span>')
+    .replace(/\uE001/g, '<span class="star-mark" aria-label="ô sao">＿★＿</span>');
+
+  if (opts.preserveNewlines && !html.includes('<p>')) {
+    html = html.replace(/\r?\n/g, '<br />');
+  }
+  return html;
+}
+
+/** Strips slot/HTML markers for clean TTS playback of exam sentences. */
+export function cleanExamTextForSpeech(raw: string): string {
+  return normalizeStarPlaceholders(raw)
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/[＿★]+/g, '、')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /** Official JLPT listening booklets only print choices for Mondai 1, 2, and Mondai 5 Q3 subparts (`2-1`, `3-2`...). */
 export function isListeningPrintedOptions(groupNo: number, qNo: string): boolean {
   return groupNo === 1 || groupNo === 2 || (groupNo === 5 && String(qNo).includes('-'));

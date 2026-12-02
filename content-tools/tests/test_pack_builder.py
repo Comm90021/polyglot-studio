@@ -13,6 +13,7 @@ TOOLS_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TOOLS_DIR))
 
 from import_fixed_terms import import_fixed_terms
+from import_n2_exams import normalize_exam_text
 from import_quality_readings import import_quality_readings
 from pack_builder import ROOT_DIR, SCHEMA_PATH, clean_studio_markers, extract_assigned_json, seed_from_json
 
@@ -62,6 +63,11 @@ class PackBuilderTest(unittest.TestCase):
             self.assertEqual(m_cnt, imported)
             self.assertEqual(ft_cnt_imported, 1427)
             self.assertEqual(ft_cnt, 1427)
+
+    def test_normalize_exam_text(self) -> None:
+        raw = "練習問題を \ue000 \ue000 \ue001 \ue000 終わった。<u>Ex<u>"
+        norm = normalize_exam_text(raw)
+        self.assertEqual(norm, "練習問題を ＿＿ ＿＿ ＿★＿ ＿＿ 終わった。<u>Ex</u>")
 
 
 if __name__ == "__main__":
