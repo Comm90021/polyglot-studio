@@ -19,6 +19,7 @@ pub struct AppState {
     pub packs_root: PathBuf,
     pub data_dir: PathBuf,
     pub packs: Mutex<HashMap<String, LoadedPack>>,
+    pub fixed_terms_cache: Mutex<HashMap<String, Vec<FixedTerm>>>,
 }
 
 fn find_pack(state: &State<AppState>, pack_id: &str) -> Result<LoadedPack, String> {
@@ -248,14 +249,70 @@ fn mark_article_done(state: State<AppState>, pack_id: String, article_id: String
     Ok(())
 }
 
+fn get_fixed_terms_cached(state: &State<AppState>, pack_id: &str) -> Vec<FixedTerm> {
+    if let Ok(guard) = state.fixed_terms_cache.lock() {
+        if let Some(cached) = guard.get(pack_id) {
+            return cached.clone();
+        }
+    }
+    let mut loaded = Vec::new();
+    if let Ok((pack, content, _)) = open_pack_dbs(state, pack_id) {
+        loaded = db::load_fixed_terms(&content);
+        if loaded.is_empty() {
+            let json_path = pack.dir.join("fixed_terms.json");
+            if let Ok(raw) = std::fs::read_to_string(&json_path) {
+                if let Ok(parsed) = serde_json::from_str::<Vec<FixedTerm>>(&raw) {
+                    loaded = parsed;
+                }
+            }
+        }
+    }
+    if let Ok(mut guard) = state.fixed_terms_cache.lock() {
+        guard.insert(pack_id.to_string(), loaded.clone());
+    }
+    loaded
+}
+
 #[tauri::command]
-fn tokenize_text(state: State<AppState>, pack_id: String, text: String) -> Result<Vec<TokenSpan>, String> {
+fn tokenize_text(
+    state: State<AppState>,
+    pack_id: String,
+    text: String,
+    levels: Option<Vec<String>>,
+) -> Result<Vec<TokenSpan>, String> {
     let pack = find_pack(&state, &pack_id)?;
-    Ok(nlp::tokenize_and_highlight(
+    let fixed = get_fixed_terms_cached(&state, &pack_id);
+    Ok(nlp::tokenize_with_fixed_terms(
         &text,
         &pack.summary.manifest.script_type,
         &pack.summary.highlight_rules,
+        &fixed,
+        levels.as_deref(),
     ))
+}
+
+#[tauri::command]
+fn lookup_fixed_terms(state: State<AppState>, pack_id: String, term: String) -> Result<Vec<FixedTerm>, String> {
+    let q = term.trim();
+    if q.is_empty() {
+        return Ok(Vec::new());
+    }
+    if let Ok((_, content, _)) = open_pack_dbs(&state, &pack_id) {
+        let rows = db::lookup_fixed_terms(&content, q)?;
+        if !rows.is_empty() {
+            return Ok(rows);
+        }
+    }
+    let all = get_fixed_terms_cached(&state, &pack_id);
+    let mut exact: Vec<FixedTerm> = all.iter().filter(|f| f.term == q).cloned().collect();
+    if exact.is_empty() {
+        exact = all
+            .into_iter()
+            .filter(|f| f.term.contains(q))
+            .take(8)
+            .collect();
+    }
+    Ok(exact)
 }
 
 #[tauri::command]
@@ -545,6 +602,7 @@ pub fn run() {
                 packs_root,
                 data_dir,
                 packs: Mutex::new(map),
+                fixed_terms_cache: Mutex::new(HashMap::new()),
             });
             Ok(())
         })
@@ -563,6 +621,7 @@ pub fn run() {
             mark_article_done,
             tokenize_text,
             lookup_dict,
+            lookup_fixed_terms,
             list_exams,
             get_exam_paper,
             build_random_exam,

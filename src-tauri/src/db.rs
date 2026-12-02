@@ -41,7 +41,7 @@ pub fn ensure_pack_content_db(pack_dir: &Path, writable_cache_dir: &Path) -> Res
         .file_name()
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "default".into());
-    let cached_db = writable_cache_dir.join(format!("{}_seed_v2.sqlite", pack_id));
+    let cached_db = writable_cache_dir.join(format!("{}_seed_v3.sqlite", pack_id));
     if cached_db.is_file() {
         return Ok(cached_db);
     }
@@ -1487,6 +1487,61 @@ pub fn list_mock_results(progress: &Connection, pack_id: &str, limit: usize) -> 
                 config: serde_json::from_str(&cfg_s).unwrap_or(Value::Object(Default::default())),
                 duration_sec: r.get(10)?,
                 created_at: r.get(11)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(rows.filter_map(Result::ok).collect())
+}
+
+pub fn load_fixed_terms(content: &Connection) -> Vec<FixedTerm> {
+    let Ok(mut stmt) = content.prepare(
+        "SELECT term, level, cat, type_label, meaning, sample_id, is_suffix
+         FROM fixed_terms
+         ORDER BY length(term) DESC, is_suffix ASC, term ASC",
+    ) else {
+        return Vec::new();
+    };
+    let Ok(rows) = stmt.query_map([], |r| {
+        Ok(FixedTerm {
+            term: r.get(0)?,
+            level: r.get(1)?,
+            cat: r.get(2)?,
+            type_label: r.get(3)?,
+            meaning: r.get(4)?,
+            sample_id: r.get(5)?,
+            is_suffix: r.get::<_, i32>(6)? != 0,
+        })
+    }) else {
+        return Vec::new();
+    };
+    rows.filter_map(Result::ok).collect()
+}
+
+pub fn lookup_fixed_terms(content: &Connection, term: &str) -> Result<Vec<FixedTerm>, String> {
+    let q = term.trim();
+    if q.is_empty() {
+        return Ok(Vec::new());
+    }
+    let pattern = format!("%{}%", q);
+    let Ok(mut stmt) = content.prepare(
+        "SELECT term, level, cat, type_label, meaning, sample_id, is_suffix
+         FROM fixed_terms
+         WHERE term = ?1 OR term LIKE ?2
+         ORDER BY (term = ?1) DESC, length(term) ASC, term ASC
+         LIMIT 8",
+    ) else {
+        return Ok(Vec::new());
+    };
+    let rows = stmt
+        .query_map(params![q, pattern], |r| {
+            Ok(FixedTerm {
+                term: r.get(0)?,
+                level: r.get(1)?,
+                cat: r.get(2)?,
+                type_label: r.get(3)?,
+                meaning: r.get(4)?,
+                sample_id: r.get(5)?,
+                is_suffix: r.get::<_, i32>(6)? != 0,
             })
         })
         .map_err(|e| e.to_string())?;

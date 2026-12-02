@@ -1,6 +1,16 @@
 import { api } from '../core/bridge';
 import { store } from '../core/store';
-import { esc, openDictPopup, renderTokenSpansHtml, showToast, speakText } from '../core/ui';
+import {
+  bindDictLookupArea,
+  esc,
+  fixedScopeSelectHtml,
+  fixedScopeToLevels,
+  renderFixedTermsSummary,
+  renderTokenSpansHtml,
+  showToast,
+  speakText,
+  type FixedScope,
+} from '../core/ui';
 import type { ArticleItem, ArticleNote, TokenSpan } from '../core/types';
 
 let selectedArticleId = '';
@@ -18,6 +28,7 @@ let ttsLoop = false;
 let ttsPlayingIdx = -1;
 let ttsPaused = false;
 let ttsStopped = true;
+let fixedScope: FixedScope = 'ALL';
 const articleQuizPicks: Record<string, Record<number, number>> = {};
 
 function getStarSet(packId: string): Set<string> {
@@ -127,7 +138,9 @@ export async function renderReader(root: HTMLElement): Promise<void> {
   const textToAnalyze = usingCustom ? customText : current?.body_text || '';
   const sentences = splitSentences(textToAnalyze);
   const hasMarked = !usingCustom && Boolean(current?.marked_body?.includes('**['));
-  const spans: TokenSpan[] = hasMarked ? [] : await api.tokenizeText(packId, textToAnalyze);
+  const spans: TokenSpan[] = hasMarked
+    ? []
+    : await api.tokenizeText(packId, textToAnalyze, fixedScopeToLevels(fixedScope));
 
   const noteTypes = ['all', 'Từ láy', 'Phó từ', 'Từ nối', 'Ngữ pháp'];
   const filteredNotes = (current?.notes || []).filter((n) =>
@@ -241,9 +254,10 @@ export async function renderReader(root: HTMLElement): Promise<void> {
                    <span class="badge cat-pt">Phó từ</span>
                    <span class="badge cat-tn">Từ nối</span>
                    <span class="badge cat-np">Ngữ pháp</span>`
-                : pack.highlight_rules.groups
+                : `${pack.highlight_rules.groups
                     .map((g) => `<span class="badge" style="color:${esc(g.color)};background:${esc(g.bg)}">${esc(g.label)}</span>`)
-                    .join('')
+                    .join('')}
+                   ${fixedScopeSelectHtml('reader-fixed-scope', fixedScope)}`
             }
           </div>
         </div>
@@ -264,6 +278,7 @@ export async function renderReader(root: HTMLElement): Promise<void> {
                 </div>`
               : ''
           }
+          ${!hasMarked ? renderFixedTermsSummary(spans) : ''}
         </div>
 
         ${
@@ -537,24 +552,17 @@ export async function renderReader(root: HTMLElement): Promise<void> {
     reload();
   });
 
-  const triggerLookup = (term: string) => {
-    void openDictPopup(packId, pack.manifest.tts.bcp47, term);
-  };
+  root.querySelector<HTMLSelectElement>('#reader-fixed-scope')?.addEventListener('change', (e) => {
+    fixedScope = ((e.target as HTMLSelectElement).value as FixedScope) || 'ALL';
+    reload();
+  });
 
-  root.querySelector('#lookup-btn')?.addEventListener('click', () => {
-    const val = root.querySelector<HTMLInputElement>('#lookup-input')?.value || '';
-    triggerLookup(val);
-  });
-  root.querySelectorAll<HTMLElement>('.token-span').forEach((el) => {
-    el.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      triggerLookup(el.dataset.term || el.textContent || '');
-    });
-  });
-  root.querySelector('#reader-content')?.addEventListener('mouseup', () => {
-    const sel = window.getSelection()?.toString().trim() || '';
-    if (sel.length >= 1 && sel.length <= 24) {
-      triggerLookup(sel);
-    }
-  });
+  bindDictLookupArea(
+    root,
+    '#reader-content',
+    '#lookup-input',
+    '#lookup-btn',
+    packId,
+    pack.manifest.tts.bcp47,
+  );
 }

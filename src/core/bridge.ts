@@ -1,4 +1,5 @@
 import { decodeWebBytes } from './article_extract';
+import { tokenizeWithFixedTerms } from './fixed_matcher';
 import type {
   ArticleItem,
   DashboardSummary,
@@ -6,6 +7,7 @@ import type {
   ExamGroupMeta,
   ExamPaper,
   ExamSummary,
+  FixedTerm,
   MediaItem,
   MockResultItem,
   MondaiPick,
@@ -39,6 +41,14 @@ async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
 // --- Lightweight Web/Browser Dev Fallback (uses packs/*/sample_seed.json + localStorage) ---
 const SEED_PACK_IDS = ['ja', 'en'];
 const webPackCache = new Map<string, { summary: PackSummary; seed: any }>();
+const webFixedTermsCache = new Map<string, FixedTerm[]>();
+
+async function loadWebFixedTerms(packId: string): Promise<FixedTerm[]> {
+  if (webFixedTermsCache.has(packId)) return webFixedTermsCache.get(packId)!;
+  const list = await fetchJson<FixedTerm[]>(`/packs/${packId}/fixed_terms.json`, []);
+  webFixedTermsCache.set(packId, list);
+  return list;
+}
 
 function lsGet<T>(key: string, fallback: T): T {
   try {
@@ -87,60 +97,6 @@ function addDays(dateStr: string, days: number): string {
   const d = new Date(`${dateStr}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
-}
-
-function tokenizeFallback(text: string, summary: PackSummary): TokenSpan[] {
-  if (!text) return [];
-  const rules = summary.highlight_rules.groups || [];
-  const patterns: Array<{ pat: string; g: typeof rules[number] }> = [];
-  for (const g of rules) {
-    for (const p of g.patterns || []) {
-      if (p.trim()) patterns.push({ pat: p, g });
-    }
-  }
-  patterns.sort((a, b) => b.pat.length - a.pat.length);
-  const ci = summary.manifest.script_type === 'space_delimited';
-  const lower = ci ? text.toLowerCase() : '';
-  const out: TokenSpan[] = [];
-  let pos = 0;
-  let plainStart = 0;
-
-  while (pos < text.length) {
-    let hit: { len: number; g: typeof rules[number] } | null = null;
-    for (const { pat, g } of patterns) {
-      const target = ci ? pat.toLowerCase() : pat;
-      const slice = ci ? lower.slice(pos, pos + target.length) : text.slice(pos, pos + target.length);
-      if (slice === target) {
-        if (ci) {
-          const prev = pos > 0 ? text[pos - 1] : ' ';
-          const next = pos + target.length < text.length ? text[pos + target.length] : ' ';
-          if (/[a-z0-9]/i.test(prev) || /[a-z0-9]/i.test(next)) continue;
-        }
-        hit = { len: target.length, g };
-        break;
-      }
-    }
-    if (hit) {
-      if (pos > plainStart) {
-        out.push({ text: text.slice(plainStart, pos), group_id: null, group_label: null, color: null, bg: null });
-      }
-      out.push({
-        text: text.slice(pos, pos + hit.len),
-        group_id: hit.g.id,
-        group_label: hit.g.label,
-        color: hit.g.color,
-        bg: hit.g.bg,
-      });
-      pos += hit.len;
-      plainStart = pos;
-    } else {
-      pos += 1;
-    }
-  }
-  if (plainStart < text.length) {
-    out.push({ text: text.slice(plainStart), group_id: null, group_label: null, color: null, bg: null });
-  }
-  return out;
 }
 
 function normalizeWebPaper(paper: any): ExamPaper {
@@ -395,10 +351,29 @@ export const api = {
     lsSet(`pg_art_${packId}`, done);
   },
 
-  async tokenizeText(packId: string, text: string): Promise<TokenSpan[]> {
-    if (isTauri()) return tauriInvoke<TokenSpan[]>('tokenize_text', { packId, text });
-    const { summary } = await loadWebPack(packId);
-    return tokenizeFallback(text, summary);
+  async tokenizeText(packId: string, text: string, levels?: string[]): Promise<TokenSpan[]> {
+    if (isTauri()) {
+      return tauriInvoke<TokenSpan[]>('tokenize_text', {
+        packId,
+        text,
+        levels: levels && levels.length > 0 ? levels : null,
+      });
+    }
+    const [{ summary }, fixedTerms] = await Promise.all([
+      loadWebPack(packId),
+      loadWebFixedTerms(packId),
+    ]);
+    return tokenizeWithFixedTerms(text, summary.manifest.script_type, summary.highlight_rules, fixedTerms, levels);
+  },
+
+  async lookupFixedTerms(packId: string, term: string): Promise<FixedTerm[]> {
+    const q = term.trim();
+    if (!q) return [];
+    if (isTauri()) return tauriInvoke<FixedTerm[]>('lookup_fixed_terms', { packId, term: q });
+    const list = await loadWebFixedTerms(packId);
+    const exact = list.filter((f) => f.term === q);
+    if (exact.length > 0) return exact.slice(0, 8);
+    return list.filter((f) => f.term.includes(q)).slice(0, 8);
   },
 
   async lookupDict(packId: string, term: string): Promise<DictEntry[]> {

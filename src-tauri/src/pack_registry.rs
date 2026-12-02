@@ -33,9 +33,15 @@ pub fn ensure_builtin_packs_seeded(target_packs_dir: &Path) {
         ),
     ];
 
+    let stamp = env!("CARGO_PKG_VERSION");
     for (id, manifest, blueprint, rules, sources, seed) in builtins {
         let dir = target_packs_dir.join(id);
-        if dir.join("manifest.json").is_file() {
+        let stamp_file = dir.join("pack.version");
+        let up_to_date = dir.join("manifest.json").is_file()
+            && fs::read_to_string(&stamp_file)
+                .map(|s| s.trim() == stamp)
+                .unwrap_or(false);
+        if up_to_date {
             continue;
         }
         if fs::create_dir_all(&dir).is_ok() {
@@ -44,6 +50,7 @@ pub fn ensure_builtin_packs_seeded(target_packs_dir: &Path) {
             let _ = fs::write(dir.join("highlight_rules.json"), rules);
             let _ = fs::write(dir.join("sources.json"), sources);
             let _ = fs::write(dir.join("sample_seed.json"), seed);
+            let _ = fs::write(&stamp_file, stamp);
         }
     }
 }

@@ -306,12 +306,31 @@ pub struct DictEntry {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FixedTerm {
+    pub term: String,
+    pub level: String,
+    pub cat: String,
+    pub type_label: String,
+    pub meaning: String,
+    #[serde(default)]
+    pub sample_id: String,
+    #[serde(default)]
+    pub is_suffix: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TokenSpan {
     pub text: String,
     pub group_id: Option<String>,
     pub group_label: Option<String>,
     pub color: Option<String>,
     pub bg: Option<String>,
+    #[serde(default)]
+    pub level: Option<String>,
+    #[serde(default)]
+    pub type_label: Option<String>,
+    #[serde(default)]
+    pub meaning: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

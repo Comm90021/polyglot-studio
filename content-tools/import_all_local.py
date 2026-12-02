@@ -6,6 +6,7 @@ import argparse
 import shutil
 from pathlib import Path
 
+from import_fixed_terms import import_fixed_terms
 from import_n2_exams import import_listening_exam_file, import_reading_exam_file
 from import_n2_vocab import import_n2_vocab
 from import_quality_readings import import_quality_readings
@@ -57,6 +58,9 @@ def main() -> None:
     if quality_json.exists():
         q_total = import_quality_readings(quality_json, conn)
         print(f"[media/readings] {q_total} curated short readings")
+
+    ft_total = import_fixed_terms(conn)
+    print(f"[fixed_terms] {ft_total} expressions")
 
     conn.close()
 

@@ -17,6 +17,7 @@ import {
   rerollMondaiAssignment,
   scoreExamPaper,
 } from '../src/core/exam_logic.ts';
+import { tokenizeWithFixedTerms } from '../src/core/fixed_matcher.ts';
 import { VOCAB_MASK_PRESETS, formatQuizView } from '../src/core/vocab_logic.ts';
 
 test('isListeningPrintedOptions follows official JLPT booklet printing rules', () => {
@@ -203,4 +204,47 @@ test('Wikipedia extract and source manifest exclude NHK and fake placeholders', 
 
   const seedText = fs.readFileSync(new URL('../packs/ja/sample_seed.json', import.meta.url), 'utf-8');
   assert.equal(/dQw4w9WgXcQ|news\.web\.nhk/i.test(seedText), false);
+});
+
+test('fixed_terms.json loads all 1,427 terms with context-aware boundaries and excludes exams', () => {
+  const fixed = JSON.parse(
+    fs.readFileSync(new URL('../packs/ja/fixed_terms.json', import.meta.url), 'utf-8'),
+  );
+  assert.equal(fixed.length, 1427);
+  const rules = JSON.parse(
+    fs.readFileSync(new URL('../packs/ja/highlight_rules.json', import.meta.url), 'utf-8'),
+  );
+
+  const sample =
+    '日本では一方的な決定を実施せざるを得ない。一方、もう帰った。すぐ始める。では、確認しよう。おもうし、つよく押す。事実を確認し、事実、効果がある。';
+  const spans = tokenizeWithFixedTerms(sample, 'cjk_no_space', rules, fixed);
+  const hits = spans.filter((s) => s.group_id);
+  const terms = hits.map((s) => s.text);
+
+  assert.ok(terms.includes('せざるを得ない'));
+  assert.equal(terms.filter((t) => t === '一方').length, 1);
+  assert.equal(terms.filter((t) => t === 'では').length, 1);
+  assert.equal(terms.filter((t) => t === 'もう').length, 1);
+  assert.equal(terms.filter((t) => t === 'すぐ').length, 1);
+  assert.equal(terms.filter((t) => t === 'よく').length, 0);
+  assert.equal(terms.filter((t) => t === '事実').length, 1);
+
+  const seHit = hits.find((h) => h.text === 'せざるを得ない');
+  assert.equal(seHit?.level, 'N2');
+  assert.ok(seHit?.meaning?.length > 5);
+
+  const onlyN2N1 = tokenizeWithFixedTerms(
+    'それに伴い対応せざるを得ない。しかし、すぐ確認する。',
+    'cjk_no_space',
+    rules,
+    fixed,
+    ['N2', 'N1'],
+  )
+    .filter((s) => s.group_id)
+    .map((s) => s.text);
+  assert.deepEqual(onlyN2N1, ['それに伴い', 'せざるを得ない']);
+
+  const examSrc = fs.readFileSync(new URL('../src/modules/exam.ts', import.meta.url), 'utf-8');
+  const examHelperSrc = fs.readFileSync(new URL('../src/modules/exam_helpers.ts', import.meta.url), 'utf-8');
+  assert.equal(/tokenizeText|lookupFixedTerms|tokenizeWithFixedTerms/.test(examSrc + examHelperSrc), false);
 });

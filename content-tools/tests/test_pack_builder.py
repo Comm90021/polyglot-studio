@@ -12,6 +12,7 @@ from pathlib import Path
 TOOLS_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TOOLS_DIR))
 
+from import_fixed_terms import import_fixed_terms
 from import_quality_readings import import_quality_readings
 from pack_builder import ROOT_DIR, SCHEMA_PATH, clean_studio_markers, extract_assigned_json, seed_from_json
 
@@ -54,9 +55,13 @@ class PackBuilderTest(unittest.TestCase):
             conn.executescript(schema_sql)
             imported = import_quality_readings(q_path, conn)
             m_cnt = conn.execute("SELECT COUNT(*) FROM media_items").fetchone()[0]
+            ft_cnt_imported = import_fixed_terms(conn)
+            ft_cnt = conn.execute("SELECT COUNT(*) FROM fixed_terms").fetchone()[0]
             conn.close()
             self.assertGreaterEqual(imported, 15)
             self.assertEqual(m_cnt, imported)
+            self.assertEqual(ft_cnt_imported, 1427)
+            self.assertEqual(ft_cnt, 1427)
 
 
 if __name__ == "__main__":

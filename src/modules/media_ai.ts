@@ -13,7 +13,17 @@ import {
 import { api } from '../core/bridge';
 import { store } from '../core/store';
 import type { MediaItem, SourceEntry, TokenSpan } from '../core/types';
-import { esc, openDictPopup, renderTokenSpansHtml, showToast, speakText } from '../core/ui';
+import {
+  bindDictLookupArea,
+  esc,
+  fixedScopeSelectHtml,
+  fixedScopeToLevels,
+  renderFixedTermsSummary,
+  renderTokenSpansHtml,
+  showToast,
+  speakText,
+  type FixedScope,
+} from '../core/ui';
 
 type MediaTab = 'curated' | 'feeds' | 'ai';
 type CuratedFilter = 'all' | 'literature' | 'essay' | 'culture';
@@ -26,6 +36,7 @@ let selectedHeadlineUrl = '';
 let feedFilterText = '';
 let customUrlValue = '';
 let highlightEnabled = true;
+let fixedScope: FixedScope = 'ALL';
 
 let feedLoading = false;
 let feedError = '';
@@ -132,15 +143,25 @@ function kindLabel(kind: string): string {
 async function renderBlocksHtml(
   packId: string,
   blocks: ArticleBlock[],
-): Promise<string> {
+): Promise<{ html: string; summaryHtml: string; fixedCount: number }> {
   if (!blocks.length) {
-    return '<div class="muted">Không có đoạn văn bản để hiển thị.</div>';
+    return {
+      html: '<div class="muted">Không có đoạn văn bản để hiển thị.</div>',
+      summaryHtml: '',
+      fixedCount: 0,
+    };
   }
-  const tokenLines = highlightEnabled
-    ? splitSpansByLine(await api.tokenizeText(packId, blocks.map((b) => b.text).join('\n')))
-    : null;
+  const allSpans = highlightEnabled
+    ? await api.tokenizeText(
+        packId,
+        blocks.map((b) => b.text).join('\n'),
+        fixedScopeToLevels(fixedScope),
+      )
+    : [];
+  const tokenLines = highlightEnabled ? splitSpansByLine(allSpans) : null;
+  const fixedCount = allSpans.filter((s) => Boolean(s.group_id)).length;
 
-  return blocks
+  const html = blocks
     .map((block, idx) => {
       const inner = tokenLines?.[idx]?.length
         ? renderTokenSpansHtml(tokenLines[idx])
@@ -156,6 +177,12 @@ async function renderBlocksHtml(
         </div>`;
     })
     .join('');
+
+  return {
+    html,
+    summaryHtml: highlightEnabled ? renderFixedTermsSummary(allSpans) : '',
+    fixedCount,
+  };
 }
 
 async function fetchSourceCandidates(source: SourceEntry): Promise<FeedCandidate[]> {
@@ -333,6 +360,8 @@ export async function renderMediaAi(root: HTMLElement): Promise<void> {
   };
 
   let bodyHtml = '';
+  let fixedSummaryHtml = '';
+  let fixedCount = 0;
   let activeBlocksForSpeech: ArticleBlock[] = [];
   let activeArticleTitle = '';
   let activeArticleTextForAi = '';
@@ -344,7 +373,12 @@ export async function renderMediaAi(root: HTMLElement): Promise<void> {
       .slice(0, 6)
       .map((b) => b.text)
       .join('\n');
-    bodyHtml = currentCurated ? await renderBlocksHtml(packId, curatedBlocks) : '';
+    if (currentCurated) {
+      const rendered = await renderBlocksHtml(packId, curatedBlocks);
+      bodyHtml = rendered.html;
+      fixedSummaryHtml = rendered.summaryHtml;
+      fixedCount = rendered.fixedCount;
+    }
   } else if (activeTab === 'feeds' && liveArticle) {
     activeBlocksForSpeech = liveArticle.blocks;
     activeArticleTitle = liveArticle.title;
@@ -352,7 +386,10 @@ export async function renderMediaAi(root: HTMLElement): Promise<void> {
       .slice(0, 6)
       .map((b) => b.text)
       .join('\n');
-    bodyHtml = await renderBlocksHtml(packId, liveArticle.blocks);
+    const rendered = await renderBlocksHtml(packId, liveArticle.blocks);
+    bodyHtml = rendered.html;
+    fixedSummaryHtml = rendered.summaryHtml;
+    fixedCount = rendered.fixedCount;
   }
 
   const countByKind = {
@@ -370,9 +407,25 @@ export async function renderMediaAi(root: HTMLElement): Promise<void> {
               `<span class="badge" style="color:${esc(g.color)};background:${esc(g.bg)}">${esc(g.label)}</span>`,
           )
           .join('')}
-        <span class="muted" style="font-size:12px">Bấm từ được tô màu hoặc bôi đen từ bất kỳ để tra từ điển & lưu SRS</span>
+        ${fixedCount > 0 ? `<span class="badge primary">📌 ${fixedCount} lượt cụm cố định</span>` : ''}
+        <span class="muted" style="font-size:12px">Bấm cụm màu hoặc bôi đen từ bất kỳ để xem giải thích & lưu SRS</span>
       </div>`
     : `<div class="muted" style="margin-top:6px;font-size:12px">Bôi đen từ bất kỳ để tra từ điển & lưu SRS</div>`;
+
+  const renderReadingToolbar = (readKey: string) => `
+    <div class="row">
+      <button class="btn sm primary" id="media-tts-play">▶ Nghe cả bài</button>
+      <button class="btn sm" id="media-tts-stop">⏹ Dừng</button>
+      <select class="select" id="media-tts-rate" style="padding:3px 6px;font-size:12px">
+        <option value="0.8" ${ttsRate === 0.8 ? 'selected' : ''}>0.8x</option>
+        <option value="0.95" ${ttsRate === 0.95 ? 'selected' : ''}>0.95x</option>
+        <option value="1.1" ${ttsRate === 1.1 ? 'selected' : ''}>1.1x</option>
+      </select>
+      <button class="btn sm ${highlightEnabled ? 'primary' : ''}" id="media-toggle-hl">${highlightEnabled ? '🎨 Đang tô màu' : '🎨 Tô màu'}</button>
+      ${highlightEnabled ? fixedScopeSelectHtml('media-fixed-scope', fixedScope) : ''}
+      <button class="btn sm ${readSet.has(readKey) ? 'success' : ''}" id="media-mark-done" data-read-key="${esc(readKey)}">${readSet.has(readKey) ? '✓ Đã đọc' : 'Đánh dấu đã đọc'}</button>
+      <button class="btn sm" id="media-ask-ai">🤖 Hỏi AI dịch & giải thích</button>
+    </div>`;
 
   root.innerHTML = `
     <div class="page-header">
@@ -436,23 +489,13 @@ export async function renderMediaAi(root: HTMLElement): Promise<void> {
                   </div>
                   <h2 style="margin:4px 0 8px;font-size:19px">${esc(currentCurated.title)}</h2>
                   <div class="muted" style="margin-bottom:10px">${esc(currentCurated.notes)}</div>
-                  <div class="row">
-                    <button class="btn sm primary" id="media-tts-play">▶ Nghe cả bài</button>
-                    <button class="btn sm" id="media-tts-stop">⏹ Dừng</button>
-                    <select class="select" id="media-tts-rate" style="padding:3px 6px;font-size:12px">
-                      <option value="0.8" ${ttsRate === 0.8 ? 'selected' : ''}>0.8x</option>
-                      <option value="0.95" ${ttsRate === 0.95 ? 'selected' : ''}>0.95x</option>
-                      <option value="1.1" ${ttsRate === 1.1 ? 'selected' : ''}>1.1x</option>
-                    </select>
-                    <button class="btn sm ${highlightEnabled ? 'primary' : ''}" id="media-toggle-hl">${highlightEnabled ? '🎨 Đang tô màu' : '🎨 Tô màu'}</button>
-                    <button class="btn sm ${readSet.has(currentCurated.id) ? 'success' : ''}" id="media-mark-done" data-read-key="${esc(currentCurated.id)}">${readSet.has(currentCurated.id) ? '✓ Đã đọc' : 'Đánh dấu đã đọc'}</button>
-                    <button class="btn sm" id="media-ask-ai">🤖 Hỏi AI dịch & giải thích</button>
-                  </div>
+                  ${renderReadingToolbar(currentCurated.id)}
                   ${legendHtml}
                 </div>
                 <div class="card" id="media-reading-body">
                   ${bodyHtml}
-                </div>`
+                </div>
+                ${fixedSummaryHtml}`
                 : `<div class="card muted">Chưa có tuyển tập nào trong gói này.</div>`
             }
           </div>
@@ -520,23 +563,13 @@ export async function renderMediaAi(root: HTMLElement): Promise<void> {
                         <a class="btn sm" href="${esc(liveArticle.url)}" target="_blank" rel="noopener noreferrer">🔗 Mở bài gốc</a>
                       </div>
                       <h2 style="margin:4px 0 10px;font-size:19px">${esc(liveArticle.title)}</h2>
-                      <div class="row">
-                        <button class="btn sm primary" id="media-tts-play">▶ Nghe cả bài</button>
-                        <button class="btn sm" id="media-tts-stop">⏹ Dừng</button>
-                        <select class="select" id="media-tts-rate" style="padding:3px 6px;font-size:12px">
-                          <option value="0.8" ${ttsRate === 0.8 ? 'selected' : ''}>0.8x</option>
-                          <option value="0.95" ${ttsRate === 0.95 ? 'selected' : ''}>0.95x</option>
-                          <option value="1.1" ${ttsRate === 1.1 ? 'selected' : ''}>1.1x</option>
-                        </select>
-                        <button class="btn sm ${highlightEnabled ? 'primary' : ''}" id="media-toggle-hl">${highlightEnabled ? '🎨 Đang tô màu' : '🎨 Tô màu'}</button>
-                        <button class="btn sm ${readSet.has(liveArticle.url) ? 'success' : ''}" id="media-mark-done" data-read-key="${esc(liveArticle.url)}">${readSet.has(liveArticle.url) ? '✓ Đã đọc' : 'Đánh dấu đã đọc'}</button>
-                        <button class="btn sm" id="media-ask-ai">🤖 Hỏi AI dịch & giải thích</button>
-                      </div>
+                      ${renderReadingToolbar(liveArticle.url)}
                       ${legendHtml}
                     </div>
                     <div class="card" id="media-reading-body">
                       ${bodyHtml}
-                    </div>`
+                    </div>
+                    ${fixedSummaryHtml}`
                     : `<div class="card muted">Chọn một nguồn bên trái (như <b>nippon.com</b>, <b>東洋経済</b>, <b>Wikipedia Bài chọn lọc</b> hoặc <b>青空文庫</b>), bấm <b>↻ Tải danh sách bài</b> rồi chọn bài để đọc ngay trong app với tô màu từ loại & tra từ điển offline.</div>`
             }
           </div>
@@ -694,6 +727,10 @@ export async function renderMediaAi(root: HTMLElement): Promise<void> {
     highlightEnabled = !highlightEnabled;
     void renderMediaAi(root);
   });
+  root.querySelector<HTMLSelectElement>('#media-fixed-scope')?.addEventListener('change', (e) => {
+    fixedScope = ((e.target as HTMLSelectElement).value as FixedScope) || 'ALL';
+    void renderMediaAi(root);
+  });
   root.querySelector('#media-mark-done')?.addEventListener('click', (e) => {
     const key = (e.currentTarget as HTMLElement).dataset.readKey || '';
     if (!key) return;
@@ -716,25 +753,14 @@ export async function renderMediaAi(root: HTMLElement): Promise<void> {
     });
   });
 
-  const triggerLookup = (term: string) => {
-    void openDictPopup(packId, pack.manifest.tts.bcp47, term);
-  };
-  root.querySelector('#media-lookup-btn')?.addEventListener('click', () => {
-    const val = root.querySelector<HTMLInputElement>('#media-lookup-input')?.value || '';
-    triggerLookup(val);
-  });
-  root.querySelectorAll<HTMLElement>('#media-reading-body .token-span').forEach((el) => {
-    el.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      triggerLookup(el.dataset.term || el.textContent || '');
-    });
-  });
-  root.querySelector('#media-reading-body')?.addEventListener('mouseup', () => {
-    const sel = window.getSelection()?.toString().trim() || '';
-    if (sel.length >= 1 && sel.length <= 24) {
-      triggerLookup(sel);
-    }
-  });
+  bindDictLookupArea(
+    root,
+    '#media-reading-body',
+    '#media-lookup-input',
+    '#media-lookup-btn',
+    packId,
+    pack.manifest.tts.bcp47,
+  );
 
   // AI Tutor handlers
   root.querySelector<HTMLTextAreaElement>('#ai-input')?.addEventListener('input', (e) => {

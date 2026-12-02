@@ -1,6 +1,6 @@
 [package]
 name = "polyglot-studio"
-version = "0.2.0"
+version = "0.2.1"
 description = "Lightweight cross-platform language learning framework with pluggable language packs"
 authors = ["Comm90021"]
 edition = "2021"

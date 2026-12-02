@@ -144,3 +144,16 @@ CREATE TABLE IF NOT EXISTS vocab_quizzes (
 
 CREATE INDEX IF NOT EXISTS idx_vq_kind ON vocab_quizzes(kind);
 CREATE INDEX IF NOT EXISTS idx_vq_vocab ON vocab_quizzes(vocab_id);
+
+CREATE TABLE IF NOT EXISTS fixed_terms (
+    term TEXT PRIMARY KEY,
+    level TEXT NOT NULL,
+    cat TEXT NOT NULL,
+    type_label TEXT NOT NULL,
+    meaning TEXT NOT NULL,
+    sample_id TEXT NOT NULL DEFAULT '',
+    is_suffix INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_ft_cat ON fixed_terms(cat);
+CREATE INDEX IF NOT EXISTS idx_ft_level ON fixed_terms(level);

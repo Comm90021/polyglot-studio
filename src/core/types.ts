@@ -234,12 +234,25 @@ export interface DictEntry {
   freq_rank: number;
 }
 
+export interface FixedTerm {
+  term: string;
+  level: string;
+  cat: string;
+  type_label: string;
+  meaning: string;
+  sample_id?: string;
+  is_suffix?: boolean;
+}
+
 export interface TokenSpan {
   text: string;
   group_id: string | null;
   group_label: string | null;
   color: string | null;
   bg: string | null;
+  level?: string | null;
+  type_label?: string | null;
+  meaning?: string | null;
 }
 
 export interface MediaItem {
