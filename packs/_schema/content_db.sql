@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS articles (
     translation TEXT NOT NULL DEFAULT '',
     notes_json TEXT NOT NULL DEFAULT '[]',
     questions_json TEXT NOT NULL DEFAULT '[]',
-    audio_ref TEXT NOT NULL DEFAULT ''
+    audio_ref TEXT NOT NULL DEFAULT '',
+    marked_body TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS idx_articles_level ON articles(level);
@@ -127,3 +128,19 @@ CREATE TABLE IF NOT EXISTS media_items (
     transcript_json TEXT NOT NULL DEFAULT '[]',
     notes TEXT NOT NULL DEFAULT ''
 );
+
+CREATE TABLE IF NOT EXISTS vocab_quizzes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    vocab_id TEXT NOT NULL,
+    kind TEXT NOT NULL,            -- doc | nghia | dong | trai
+    prompt TEXT NOT NULL,
+    prompt_reading TEXT NOT NULL DEFAULT '',
+    prompt_meaning TEXT NOT NULL DEFAULT '',
+    prompt_etymology TEXT NOT NULL DEFAULT '',
+    options_json TEXT NOT NULL,    -- [{"label":"...","meta":"...","is_correct":true}]
+    exam_refs_json TEXT NOT NULL DEFAULT '[]',
+    sources_json TEXT NOT NULL DEFAULT '[]'
+);
+
+CREATE INDEX IF NOT EXISTS idx_vq_kind ON vocab_quizzes(kind);
+CREATE INDEX IF NOT EXISTS idx_vq_vocab ON vocab_quizzes(vocab_id);

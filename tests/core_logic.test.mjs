@@ -1,0 +1,206 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {
+  decodeWebBytes,
+  extractWikipediaSections,
+  parseWikipediaFeatured,
+  parseWikipediaSearch,
+  wikiApiUrl,
+  wikiPageUrl,
+} from '../src/core/article_extract.ts';
+import {
+  drawMondaiAssignments,
+  getSharedOptionImg,
+  groupQuestionsByPassage,
+  isListeningPrintedOptions,
+  rerollMondaiAssignment,
+  scoreExamPaper,
+} from '../src/core/exam_logic.ts';
+import { VOCAB_MASK_PRESETS, formatQuizView } from '../src/core/vocab_logic.ts';
+
+test('isListeningPrintedOptions follows official JLPT booklet printing rules', () => {
+  assert.equal(isListeningPrintedOptions(1, '1'), true);
+  assert.equal(isListeningPrintedOptions(2, '4'), true);
+  assert.equal(isListeningPrintedOptions(3, '1'), false);
+  assert.equal(isListeningPrintedOptions(4, '2'), false);
+  assert.equal(isListeningPrintedOptions(5, '1'), false);
+  assert.equal(isListeningPrintedOptions(5, '2-1'), true);
+  assert.equal(isListeningPrintedOptions(5, '3-2'), true);
+});
+
+test('getSharedOptionImg detects shared diagram vs distinct images', () => {
+  assert.equal(
+    getSharedOptionImg([
+      { text: '1', meaning: '', reason: '', img: 'audio/2018-12/img/c-m1-1.png' },
+      { text: '2', meaning: '', reason: '', img: 'audio/2018-12/img/c-m1-1.png' },
+    ]),
+    'audio/2018-12/img/c-m1-1.png',
+  );
+  assert.equal(
+    getSharedOptionImg([
+      { text: '1', meaning: '', reason: '', img: 'a.png' },
+      { text: '2', meaning: '', reason: '', img: 'b.png' },
+    ]),
+    null,
+  );
+  assert.equal(getSharedOptionImg([{ text: '1', meaning: '', reason: '' }]), null);
+});
+
+test('groupQuestionsByPassage groups consecutive questions with same passage_id', () => {
+  const blocks = groupQuestionsByPassage([
+    { id: 'q1', passage_id: 'p1', passage_html: '<p>A</p>', passage_vi: 'A' },
+    { id: 'q2', passage_id: 'p1', passage_html: '<p>A</p>', passage_vi: 'A' },
+    { id: 'q3', passage_id: 'p2', passage_html: '<p>B</p>', passage_vi: 'B' },
+    { id: 'q4', passage_id: '', passage_html: '', passage_vi: '' },
+  ]);
+  assert.equal(blocks.length, 3);
+  assert.equal(blocks[0].questions.length, 2);
+  assert.equal(blocks[1].questions.length, 1);
+  assert.equal(blocks[2].questions.length, 1);
+});
+
+test('scoreExamPaper computes scaled JLPT /180 and section floor pass/fail', () => {
+  const mkQ = (id, ans) => ({
+    id,
+    group_no: 1,
+    section_key: 'moji',
+    q_no: id,
+    prompt_html: '',
+    prompt_vi: '',
+    options: [],
+    answer_index: ans,
+    explanation: '',
+    grammar_note: '',
+    audio_ref: '',
+    duration_sec: 0,
+    answer_gap_sec: 0,
+    script: [],
+    traps_vi: '',
+  });
+  const paper = {
+    id: 'test-full',
+    level: 'N2',
+    label: 'Full Test',
+    kind: 'full',
+    sections: [
+      { key: 'moji', label: '文字', label_vi: 'Từ vựng', duration_sec: 0, max_score: 60, groups: [{ id: 'g1', group_no: 1, kind: 'K1', kind_native: '', instruction: '', intro_audio: '', questions: [mkQ('l1', 1), mkQ('l2', 2)] }] },
+      { key: 'dokkai', label: '読解', label_vi: 'Đọc', duration_sec: 0, max_score: 60, groups: [{ id: 'g10', group_no: 10, kind: 'K10', kind_native: '', instruction: '', intro_audio: '', questions: [mkQ('r1', 1), mkQ('r2', 2)] }] },
+      { key: 'choukai', label: '聴解', label_vi: 'Nghe', duration_sec: 0, max_score: 60, groups: [{ id: 'gm1', group_no: 1, kind: 'M1', kind_native: '', instruction: '', intro_audio: '', questions: [mkQ('c1', 1), mkQ('c2', 2)] }] },
+    ],
+  };
+
+  // All right -> 180/180 pass
+  const passRes = scoreExamPaper(paper, { l1: 1, l2: 2, r1: 1, r2: 2, c1: 1, c2: 2 });
+  assert.equal(passRes.scaled.total, 180);
+  assert.equal(passRes.scaled.passed, true);
+
+  // Section floor fail: listen = 0/60 even though lang+read = 120 >= 90
+  const floorFail = scoreExamPaper(paper, { l1: 1, l2: 2, r1: 1, r2: 2, c1: 4, c2: 4 });
+  assert.equal(floorFail.scaled.total, 120);
+  assert.equal(floorFail.scaled.listen, 0);
+  assert.equal(floorFail.scaled.passed, false);
+});
+
+test('drawMondaiAssignments and rerollMondaiAssignment respect options and avoid duplicates', () => {
+  const pool = [
+    { exam_id: 'n2-2020-12', exam_label: '12/2020', year: 2020, month: 12, kind: 'reading_grammar', section_key: 'moji', group_no: 1, group_kind: 'Kanji', group_kind_native: '', question_count: 5, done_count: 0 },
+    { exam_id: 'n2-2021-07', exam_label: '07/2021', year: 2021, month: 7, kind: 'reading_grammar', section_key: 'moji', group_no: 1, group_kind: 'Kanji', group_kind_native: '', question_count: 5, done_count: 2 },
+    { exam_id: 'n2-2020-12', exam_label: '12/2020', year: 2020, month: 12, kind: 'reading_grammar', section_key: 'moji', group_no: 2, group_kind: 'Viết', group_kind_native: '', question_count: 5, done_count: 0 },
+    { exam_id: 'n2-2021-07', exam_label: '07/2021', year: 2021, month: 7, kind: 'reading_grammar', section_key: 'moji', group_no: 2, group_kind: 'Viết', group_kind_native: '', question_count: 5, done_count: 0 },
+    { exam_id: 'n2-2020-12-listen', exam_label: 'Nghe 12/2020', year: 2020, month: 12, kind: 'listening', section_key: 'choukai', group_no: 1, group_kind: 'Nghe 1', group_kind_native: '', question_count: 5, done_count: 0 },
+  ];
+  const opts = { fromYear: 2020, toYear: 2026, preferNew: true, uniqueExam: true, includeListening: true };
+  const drawn = drawMondaiAssignments(pool, opts, () => 0);
+  assert.equal(drawn.length, 3);
+  assert.equal(drawn[0].exam_id, 'n2-2020-12'); // preferred done_count === 0
+  assert.equal(drawn[1].exam_id, 'n2-2021-07'); // uniqueExam avoided n2-2020-12
+  const rerolled = rerollMondaiAssignment(drawn, 0, pool, { ...opts, preferNew: false }, () => 0);
+  assert.equal(rerolled?.exam_id, 'n2-2021-07');
+});
+
+test('formatQuizView handles normal and reverse meaning quizzes', () => {
+  assert.ok(VOCAB_MASK_PRESETS.some((p) => p.id === 'reading' && p.mask.hideReading));
+  const quiz = {
+    id: 1,
+    vocab_id: 'ja-v-001',
+    kind: 'nghia',
+    prompt: '相互',
+    prompt_reading: 'そうご',
+    prompt_meaning: 'lẫn nhau',
+    prompt_etymology: 'TƯƠNG HỖ',
+    options: [
+      { label: 'lẫn nhau', meta: '相互 · そうご · lẫn nhau', is_correct: true },
+      { label: 'mơ hồ', meta: '曖昧 · あいまい · mơ hồ', is_correct: false },
+    ],
+    exam_refs: [],
+    sources: [],
+    mark_status: 'unmarked',
+  };
+  const normal = formatQuizView(quiz, false);
+  assert.equal(normal.prompt, '相互');
+  assert.equal(normal.options[0].label, 'lẫn nhau');
+
+  const rev = formatQuizView(quiz, true);
+  assert.equal(rev.prompt, 'lẫn nhau');
+  assert.equal(rev.options[0].label, '相互');
+  assert.equal(rev.options[1].label, '曖昧');
+});
+
+test('decodeWebBytes handles UTF-8 BOM and Shift_JIS Aozora headers cleanly', () => {
+  const sjisMeta = Buffer.concat([
+    Buffer.from('<html><head><meta charset="Shift_JIS"></head><body>', 'ascii'),
+    Buffer.from([0x96, 0x9e, 0x8a, 0xe8]), // 満願 in Shift_JIS
+    Buffer.from('</body></html>', 'ascii'),
+  ]);
+  const decodedSjis = decodeWebBytes(new Uint8Array(sjisMeta), 'utf-8');
+  assert.match(decodedSjis, /満願/);
+
+  const utf8Bom = Buffer.concat([
+    Buffer.from([0xef, 0xbb, 0xbf]),
+    Buffer.from('茶道（さどう）', 'utf-8'),
+  ]);
+  assert.equal(decodeWebBytes(new Uint8Array(utf8Bom)), '茶道（さどう）');
+});
+
+test('Wikipedia extract and source manifest exclude NHK and fake placeholders', () => {
+  const blocks = extractWikipediaSections(
+    '茶道は日本の伝統文化である。\n== 概要 ==\n抹茶を用いる儀式である。\n== 参考文献 ==\n除外されるべき文献。',
+  );
+  assert.deepEqual(
+    blocks.map((b) => b.text),
+    ['茶道は日本の伝統文化である。', '概要', '抹茶を用いる儀式である。'],
+  );
+
+  const featured = parseWikipediaFeatured(
+    { tfa: { title: '和食', normalizedtitle: '和食', extract: '日本の伝統的な食文化' } },
+    'ja.wikipedia.org',
+    '2026-12-02',
+  );
+  assert.equal(featured.length, 1);
+  assert.equal(featured[0].url, wikiPageUrl('ja.wikipedia.org', '和食'));
+
+  const searchRes = parseWikipediaSearch(
+    {
+      query: {
+        search: [
+          { title: '短い記事', size: 500, snippet: 'too short' },
+          { title: '新幹線', size: 18000, snippet: '日本の高速鉄道網' },
+        ],
+      },
+    },
+    'ja.wikipedia.org',
+  );
+  assert.equal(searchRes.length, 1);
+  assert.equal(searchRes[0].title, '新幹線');
+  assert.match(wikiApiUrl('ja.wikipedia.org', { action: 'query' }), /origin=\*/);
+
+  const sourcesText = fs.readFileSync(new URL('../packs/ja/sources.json', import.meta.url), 'utf-8');
+  assert.equal(/nhk/i.test(sourcesText), false);
+  const sources = JSON.parse(sourcesText);
+  assert.ok(sources.some((s) => s.id === 'nippon-ja'));
+  assert.ok(sources.some((s) => s.id === 'aozora'));
+
+  const seedText = fs.readFileSync(new URL('../packs/ja/sample_seed.json', import.meta.url), 'utf-8');
+  assert.equal(/dQw4w9WgXcQ|news\.web\.nhk/i.test(seedText), false);
+});

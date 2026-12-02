@@ -21,6 +21,13 @@ pub fn open_progress_db(app_data_dir: &Path) -> Result<Connection, String> {
         .map_err(|e| format!("Cannot open progress.sqlite: {}", e))?;
     conn.execute_batch(PROGRESS_SCHEMA)
         .map_err(|e| format!("Failed to init progress schema: {}", e))?;
+    for alter in [
+        "ALTER TABLE mock_results ADD COLUMN title TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE mock_results ADD COLUMN picks_json TEXT NOT NULL DEFAULT '{}'",
+        "ALTER TABLE mock_results ADD COLUMN config_json TEXT NOT NULL DEFAULT '{}'",
+    ] {
+        let _ = conn.execute(alter, []);
+    }
     Ok(conn)
 }
 
@@ -34,7 +41,7 @@ pub fn ensure_pack_content_db(pack_dir: &Path, writable_cache_dir: &Path) -> Res
         .file_name()
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "default".into());
-    let cached_db = writable_cache_dir.join(format!("{}_seed.sqlite", pack_id));
+    let cached_db = writable_cache_dir.join(format!("{}_seed_v2.sqlite", pack_id));
     if cached_db.is_file() {
         return Ok(cached_db);
     }
@@ -101,8 +108,8 @@ fn seed_into_conn(conn: &Connection, seed: &Value) -> Result<(), String> {
     if let Some(articles) = seed.get("articles").and_then(|v| v.as_array()) {
         for a in articles {
             conn.execute(
-                "INSERT OR REPLACE INTO articles(id, source_pack, level, title, meta, body_text, translation, notes_json, questions_json, audio_ref)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+                "INSERT OR REPLACE INTO articles(id, source_pack, level, title, meta, body_text, translation, notes_json, questions_json, audio_ref, marked_body)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
                 params![
                     a["id"].as_str().unwrap_or(""),
                     a["source_pack"].as_str().unwrap_or("sample"),
@@ -113,7 +120,8 @@ fn seed_into_conn(conn: &Connection, seed: &Value) -> Result<(), String> {
                     a["translation"].as_str().unwrap_or(""),
                     a.get("notes").unwrap_or(&Value::Array(vec![])).to_string(),
                     a.get("questions").unwrap_or(&Value::Array(vec![])).to_string(),
-                    a["audio_ref"].as_str().unwrap_or("")
+                    a["audio_ref"].as_str().unwrap_or(""),
+                    a["marked_body"].as_str().unwrap_or("")
                 ],
             )
             .map_err(|e| e.to_string())?;
@@ -250,6 +258,27 @@ fn seed_into_conn(conn: &Connection, seed: &Value) -> Result<(), String> {
         }
     }
 
+    if let Some(vqs) = seed.get("vocab_quizzes").and_then(|v| v.as_array()) {
+        for q in vqs {
+            conn.execute(
+                "INSERT INTO vocab_quizzes(vocab_id, kind, prompt, prompt_reading, prompt_meaning, prompt_etymology, options_json, exam_refs_json, sources_json)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                params![
+                    q["vocab_id"].as_str().unwrap_or(""),
+                    q["kind"].as_str().unwrap_or("nghia"),
+                    q["prompt"].as_str().unwrap_or(""),
+                    q["prompt_reading"].as_str().unwrap_or(""),
+                    q["prompt_meaning"].as_str().unwrap_or(""),
+                    q["prompt_etymology"].as_str().unwrap_or(""),
+                    q.get("options").unwrap_or(&Value::Array(vec![])).to_string(),
+                    q.get("exam_refs").unwrap_or(&Value::Array(vec![])).to_string(),
+                    q.get("sources").unwrap_or(&Value::Array(vec![])).to_string()
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+
     Ok(())
 }
 
@@ -270,16 +299,19 @@ pub fn query_vocab_books(content: &Connection) -> Result<Vec<VocabBook>, String>
     Ok(rows.filter_map(Result::ok).collect())
 }
 
-pub fn query_vocab(
+pub fn query_vocab_page(
     content: &Connection,
     progress: &Connection,
     pack_id: &str,
     book_id: Option<&str>,
     search: Option<&str>,
-    only_unknown: bool,
+    status_filter: Option<&str>,
+    only_exam: bool,
+    only_multi_book: bool,
+    order_by: Option<&str>,
     limit: usize,
     offset: usize,
-) -> Result<Vec<VocabItem>, String> {
+) -> Result<VocabPage, String> {
     let mut marks: HashMap<String, String> = HashMap::new();
     {
         let mut mstmt = progress
@@ -294,6 +326,7 @@ pub fn query_vocab(
     }
 
     let search_lower = search.unwrap_or("").trim().to_lowercase();
+    let status_mode = status_filter.unwrap_or("all");
     let mut stmt = content
         .prepare("SELECT id, word, reading, etymology, meaning, synonyms, antonyms, related, usage_note, extra_json, sources_json, exam_refs_json FROM vocab_items")
         .map_err(|e| e.to_string())?;
@@ -341,17 +374,58 @@ pub fn query_vocab(
             }
         }
 
-        if only_unknown && status != "unknown" {
-            continue;
+        match status_mode {
+            "unknown" => {
+                if status != "unknown" {
+                    continue;
+                }
+            }
+            "known" => {
+                if status != "known" {
+                    continue;
+                }
+            }
+            "unmarked" => {
+                if status != "unmarked" {
+                    continue;
+                }
+            }
+            _ => {}
+        }
+
+        if only_exam {
+            let has_exam = item.exam_refs.iter().any(|r| {
+                r.as_array()
+                    .and_then(|a| a.get(3))
+                    .and_then(|v| v.as_str())
+                    .map(|t| t == "a")
+                    .unwrap_or(true)
+            });
+            if !has_exam {
+                continue;
+            }
+        }
+
+        if only_multi_book {
+            let book_cnt = item
+                .sources
+                .iter()
+                .filter_map(|s| s.as_array().and_then(|a| a.first()).and_then(|v| v.as_str()))
+                .filter(|k| *k != "DE")
+                .count();
+            if book_cnt < 2 {
+                continue;
+            }
         }
 
         if !search_lower.is_empty() {
             let hay = format!(
-                "{} {} {} {}",
+                "{} {} {} {} {}",
                 item.word.to_lowercase(),
                 item.reading.to_lowercase(),
                 item.etymology.to_lowercase(),
-                item.meaning.to_lowercase()
+                item.meaning.to_lowercase(),
+                item.synonyms.to_lowercase()
             );
             if !hay.contains(&search_lower) {
                 continue;
@@ -361,11 +435,161 @@ pub fn query_vocab(
         filtered.push(item);
     }
 
-    let end = (offset + limit).min(filtered.len());
-    if offset >= filtered.len() {
-        return Ok(Vec::new());
+    match order_by.unwrap_or("default") {
+        "exam" => filtered.sort_by(|a, b| b.exam_refs.len().cmp(&a.exam_refs.len())),
+        "books" => filtered.sort_by(|a, b| b.sources.len().cmp(&a.sources.len())),
+        "random" => {
+            let mut rng = thread_rng();
+            filtered.shuffle(&mut rng);
+        }
+        _ => {}
     }
-    Ok(filtered[offset..end].to_vec())
+
+    let total = filtered.len();
+    if offset >= total {
+        return Ok(VocabPage { items: Vec::new(), total });
+    }
+    let end = (offset + limit).min(total);
+    Ok(VocabPage {
+        items: filtered[offset..end].to_vec(),
+        total,
+    })
+}
+
+pub fn query_vocab(
+    content: &Connection,
+    progress: &Connection,
+    pack_id: &str,
+    book_id: Option<&str>,
+    search: Option<&str>,
+    only_unknown: bool,
+    limit: usize,
+    offset: usize,
+) -> Result<Vec<VocabItem>, String> {
+    let status = if only_unknown { Some("unknown") } else { Some("all") };
+    Ok(query_vocab_page(
+        content,
+        progress,
+        pack_id,
+        book_id,
+        search,
+        status,
+        false,
+        false,
+        None,
+        limit,
+        offset,
+    )?
+    .items)
+}
+
+pub fn query_vocab_quizzes(
+    content: &Connection,
+    progress: &Connection,
+    pack_id: &str,
+    kind: Option<&str>,
+    source_filter: Option<&str>,
+    book_id: Option<&str>,
+    limit: usize,
+) -> Result<Vec<VocabQuizItem>, String> {
+    let mut marks: HashMap<String, String> = HashMap::new();
+    {
+        let mut mstmt = progress
+            .prepare("SELECT vocab_id, status FROM vocab_marks WHERE pack_id = ?1")
+            .map_err(|e| e.to_string())?;
+        let mrows = mstmt
+            .query_map([pack_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .map_err(|e| e.to_string())?;
+        for row in mrows.flatten() {
+            marks.insert(row.0, row.1);
+        }
+    }
+
+    let kind_val = kind.unwrap_or("mix");
+    let src_mode = source_filter.unwrap_or("priority");
+    let sql = if kind_val == "mix" || kind_val == "all" || kind_val.is_empty() {
+        "SELECT id, vocab_id, kind, prompt, prompt_reading, prompt_meaning, prompt_etymology, options_json, exam_refs_json, sources_json FROM vocab_quizzes"
+    } else {
+        "SELECT id, vocab_id, kind, prompt, prompt_reading, prompt_meaning, prompt_etymology, options_json, exam_refs_json, sources_json FROM vocab_quizzes WHERE kind = ?1"
+    };
+    let mut stmt = content.prepare(sql).map_err(|e| e.to_string())?;
+
+    let map_row = |r: &rusqlite::Row<'_>| -> rusqlite::Result<VocabQuizItem> {
+        let opts_s: String = r.get(7)?;
+        let refs_s: String = r.get(8)?;
+        let srcs_s: String = r.get(9)?;
+        Ok(VocabQuizItem {
+            id: r.get(0)?,
+            vocab_id: r.get(1)?,
+            kind: r.get(2)?,
+            prompt: r.get(3)?,
+            prompt_reading: r.get(4)?,
+            prompt_meaning: r.get(5)?,
+            prompt_etymology: r.get(6)?,
+            options: serde_json::from_str(&opts_s).unwrap_or_default(),
+            exam_refs: serde_json::from_str(&refs_s).unwrap_or_default(),
+            sources: serde_json::from_str(&srcs_s).unwrap_or_default(),
+            mark_status: "unmarked".into(),
+        })
+    };
+
+    let rows: Vec<VocabQuizItem> = if kind_val == "mix" || kind_val == "all" || kind_val.is_empty() {
+        stmt.query_map([], map_row)
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .collect()
+    } else {
+        stmt.query_map([kind_val], map_row)
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .collect()
+    };
+
+    let mut rng = thread_rng();
+    let mut out = Vec::new();
+    for mut item in rows {
+        let status = marks.get(&item.vocab_id).cloned().unwrap_or_else(|| "unmarked".into());
+        item.mark_status = status.clone();
+        match src_mode {
+            "red" | "unknown" => {
+                if status != "unknown" {
+                    continue;
+                }
+            }
+            "exam" => {
+                if item.exam_refs.is_empty() {
+                    continue;
+                }
+            }
+            "books" => {
+                if let Some(b) = book_id {
+                    if !b.is_empty() && b != "ALL" {
+                        let hit = item.sources.iter().any(|s| {
+                            s.as_array().and_then(|a| a.first()).and_then(|v| v.as_str()) == Some(b)
+                        });
+                        if !hit {
+                            continue;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        item.options.shuffle(&mut rng);
+        out.push(item);
+    }
+
+    out.shuffle(&mut rng);
+    if src_mode == "priority" {
+        // Put unknown and exam-tested items closer to the front while preserving randomness.
+        out.sort_by_key(|q| {
+            let red_prio = if q.mark_status == "unknown" { 0 } else { 1 };
+            let exam_prio = if !q.exam_refs.is_empty() { 0 } else { 1 };
+            (red_prio, exam_prio)
+        });
+    }
+    out.truncate(limit);
+    Ok(out)
 }
 
 pub fn set_vocab_mark(progress: &Connection, pack_id: &str, vocab_id: &str, status: &str) -> Result<(), String> {
@@ -522,7 +746,7 @@ pub fn query_articles(
 
     let search_lower = search.unwrap_or("").trim().to_lowercase();
     let mut stmt = content
-        .prepare("SELECT id, source_pack, level, title, meta, body_text, translation, notes_json, questions_json, audio_ref FROM articles ORDER BY id")
+        .prepare("SELECT id, source_pack, level, title, meta, body_text, translation, notes_json, questions_json, audio_ref, COALESCE(marked_body, '') FROM articles ORDER BY id")
         .map_err(|e| e.to_string())?;
     let rows = stmt
         .query_map([], |r| {
@@ -541,6 +765,7 @@ pub fn query_articles(
                 questions: serde_json::from_str(&qs_s).unwrap_or_default(),
                 audio_ref: r.get(9)?,
                 read_done: false,
+                marked_body: r.get(10)?,
             })
         })
         .map_err(|e| e.to_string())?;
@@ -791,4 +1016,479 @@ pub fn load_evidence(progress: &Connection, pack_id: &str) -> Result<Vec<Evidenc
         });
     }
     Ok(out)
+}
+
+fn load_question_status_map(
+    progress: &Connection,
+    pack_id: &str,
+) -> Result<HashMap<String, QuestionStatusItem>, String> {
+    let mut map = HashMap::new();
+    let mut stmt = progress
+        .prepare(
+            "SELECT question_id, exam_id, section_key, group_no, last_selected, is_correct, is_wrong, starred, attempts_count, updated_at
+             FROM question_status WHERE pack_id = ?1",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([pack_id], |r| {
+            Ok(QuestionStatusItem {
+                question_id: r.get(0)?,
+                exam_id: r.get(1)?,
+                section_key: r.get(2)?,
+                group_no: r.get(3)?,
+                last_selected: r.get(4)?,
+                is_correct: r.get::<_, i32>(5)? > 0,
+                is_wrong: r.get::<_, i32>(6)? > 0,
+                starred: r.get::<_, i32>(7)? > 0,
+                attempts_count: r.get(8)?,
+                updated_at: r.get(9)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    for item in rows.flatten() {
+        map.insert(item.question_id.clone(), item);
+    }
+    Ok(map)
+}
+
+pub fn list_question_statuses(
+    progress: &Connection,
+    pack_id: &str,
+    only_wrong: bool,
+    only_starred: bool,
+) -> Result<Vec<QuestionStatusItem>, String> {
+    let map = load_question_status_map(progress, pack_id)?;
+    let mut out: Vec<QuestionStatusItem> = map
+        .into_values()
+        .filter(|s| (!only_wrong || s.is_wrong) && (!only_starred || s.starred))
+        .collect();
+    out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    Ok(out)
+}
+
+pub fn upsert_question_status_on_attempt(
+    progress: &Connection,
+    pack_id: &str,
+    exam_id: &str,
+    section_key: &str,
+    group_no: i32,
+    question_id: &str,
+    selected_index: i32,
+    is_correct: bool,
+) -> Result<(), String> {
+    let now = Utc::now().to_rfc3339();
+    progress
+        .execute(
+            "INSERT INTO question_status
+             (pack_id, question_id, exam_id, section_key, group_no, last_selected, is_correct, is_wrong, starred, attempts_count, updated_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,0,1,?9)
+             ON CONFLICT(pack_id, question_id) DO UPDATE SET
+               exam_id = excluded.exam_id,
+               section_key = excluded.section_key,
+               group_no = excluded.group_no,
+               last_selected = excluded.last_selected,
+               is_correct = excluded.is_correct,
+               is_wrong = excluded.is_wrong,
+               attempts_count = question_status.attempts_count + 1,
+               updated_at = excluded.updated_at",
+            params![
+                pack_id,
+                question_id,
+                exam_id,
+                section_key,
+                group_no,
+                selected_index,
+                if is_correct { 1 } else { 0 },
+                if is_correct { 0 } else { 1 },
+                now
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn toggle_question_star(
+    progress: &Connection,
+    pack_id: &str,
+    exam_id: &str,
+    section_key: &str,
+    group_no: i32,
+    question_id: &str,
+) -> Result<bool, String> {
+    let cur: Option<i32> = progress
+        .query_row(
+            "SELECT starred FROM question_status WHERE pack_id = ?1 AND question_id = ?2",
+            params![pack_id, question_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    let next = if cur.unwrap_or(0) > 0 { 0 } else { 1 };
+    let now = Utc::now().to_rfc3339();
+    progress
+        .execute(
+            "INSERT INTO question_status
+             (pack_id, question_id, exam_id, section_key, group_no, last_selected, is_correct, is_wrong, starred, attempts_count, updated_at)
+             VALUES (?1,?2,?3,?4,?5,NULL,0,0,?6,0,?7)
+             ON CONFLICT(pack_id, question_id) DO UPDATE SET
+               starred = excluded.starred,
+               updated_at = excluded.updated_at",
+            params![pack_id, question_id, exam_id, section_key, group_no, next, now],
+        )
+        .map_err(|e| e.to_string())?;
+    Ok(next > 0)
+}
+
+pub fn mark_question_understood(
+    progress: &Connection,
+    pack_id: &str,
+    question_id: &str,
+) -> Result<(), String> {
+    let now = Utc::now().to_rfc3339();
+    progress
+        .execute(
+            "UPDATE question_status SET is_wrong = 0, updated_at = ?1 WHERE pack_id = ?2 AND question_id = ?3",
+            params![now, pack_id, question_id],
+        )
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn list_exam_groups_meta(
+    content: &Connection,
+    progress: &Connection,
+    pack_id: &str,
+) -> Result<Vec<ExamGroupMeta>, String> {
+    let status_map = load_question_status_map(progress, pack_id)?;
+    let mut done_by_group: HashMap<String, i32> = HashMap::new();
+    {
+        let mut qstmt = content
+            .prepare("SELECT id, group_id FROM exam_questions")
+            .map_err(|e| e.to_string())?;
+        let qrows = qstmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .map_err(|e| e.to_string())?;
+        for (qid, gid) in qrows.flatten() {
+            if let Some(st) = status_map.get(&qid) {
+                if st.attempts_count > 0 || st.last_selected.is_some() {
+                    *done_by_group.entry(gid).or_insert(0) += 1;
+                }
+            }
+        }
+    }
+
+    let mut stmt = content
+        .prepare(
+            "SELECT g.id, e.id, e.label, e.year, e.month, e.kind, s.key, g.group_no, g.kind, g.kind_native, COUNT(q.id)
+             FROM exam_groups g
+             JOIN exam_sections s ON s.id = g.section_id
+             JOIN exams e ON e.id = s.exam_id
+             LEFT JOIN exam_questions q ON q.group_id = g.id
+             GROUP BY g.id
+             ORDER BY e.year DESC, e.month DESC, e.id, s.sort_order, g.sort_order, g.group_no",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |r| {
+            let gid: String = r.get(0)?;
+            Ok(ExamGroupMeta {
+                exam_id: r.get(1)?,
+                exam_label: r.get(2)?,
+                year: r.get(3)?,
+                month: r.get(4)?,
+                kind: r.get(5)?,
+                section_key: r.get(6)?,
+                group_no: r.get(7)?,
+                group_kind: r.get(8)?,
+                group_kind_native: r.get(9)?,
+                question_count: r.get(10)?,
+                done_count: *done_by_group.get(&gid).unwrap_or(&0),
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(rows.filter_map(Result::ok).collect())
+}
+
+pub fn build_custom_exam(
+    content: &Connection,
+    title: &str,
+    picks: &[MondaiPick],
+) -> Result<ExamPaper, String> {
+    let mut paper_cache: HashMap<String, ExamPaper> = HashMap::new();
+    let mut section_map: HashMap<String, ExamSection> = HashMap::new();
+    let mut section_order: Vec<String> = Vec::new();
+    let mut level = String::from("N2");
+
+    for pick in picks {
+        if !paper_cache.contains_key(&pick.exam_id) {
+            if let Ok(p) = get_exam_paper(content, &pick.exam_id) {
+                if !p.level.is_empty() {
+                    level = p.level.clone();
+                }
+                paper_cache.insert(pick.exam_id.clone(), p);
+            }
+        }
+        let Some(paper) = paper_cache.get(&pick.exam_id) else {
+            continue;
+        };
+        for sec in &paper.sections {
+            if let Some(grp) = sec.groups.iter().find(|g| g.group_no == pick.group_no) {
+                let entry = section_map.entry(sec.key.clone()).or_insert_with(|| {
+                    section_order.push(sec.key.clone());
+                    ExamSection {
+                        key: sec.key.clone(),
+                        label: sec.label.clone(),
+                        label_vi: sec.label_vi.clone(),
+                        duration_sec: sec.duration_sec,
+                        max_score: sec.max_score,
+                        groups: Vec::new(),
+                    }
+                });
+                let mut cloned = grp.clone();
+                cloned.id = format!("{}:{}", pick.exam_id, grp.id);
+                entry.groups.push(cloned);
+                break;
+            }
+        }
+    }
+
+    let mut sections = Vec::new();
+    for key in section_order {
+        if let Some(sec) = section_map.remove(&key) {
+            sections.push(sec);
+        }
+    }
+    if sections.is_empty() {
+        return Err("Không tìm thấy Mondai phù hợp để tạo đề".into());
+    }
+    let has_doc = sections.iter().any(|s| s.key != "choukai");
+    let has_listen = sections.iter().any(|s| s.key == "choukai");
+    let kind = if has_doc && has_listen {
+        "full"
+    } else if has_listen {
+        "listening"
+    } else {
+        "reading_grammar"
+    };
+
+    Ok(ExamPaper {
+        id: format!("custom-{}", Utc::now().timestamp()),
+        level,
+        label: if title.trim().is_empty() {
+            "Đề bốc ngẫu nhiên".into()
+        } else {
+            title.trim().to_string()
+        },
+        kind: kind.into(),
+        sections,
+    })
+}
+
+pub fn draw_practice_questions(
+    content: &Connection,
+    progress: &Connection,
+    pack_id: &str,
+    scope: &str,
+    filter_value: Option<&str>,
+    search: Option<&str>,
+    only_unanswered: bool,
+    limit: usize,
+) -> Result<Vec<PracticeQuestionItem>, String> {
+    let status_map = load_question_status_map(progress, pack_id)?;
+    let fval = filter_value.unwrap_or("").trim();
+    let search_lower = search.unwrap_or("").trim().to_lowercase();
+
+    let mut stmt = content
+        .prepare(
+            "SELECT q.id, q.q_no, q.prompt_html, q.prompt_vi, q.options_json, q.answer_index, q.explanation,
+                    q.grammar_note, q.audio_ref, q.duration_sec, q.answer_gap_sec, q.script_json, q.traps_vi,
+                    COALESCE(q.passage_id, ''), COALESCE(q.passage_html, ''), COALESCE(q.passage_vi, ''), COALESCE(q.cue_text, ''),
+                    e.id, e.label, e.kind, s.key, g.group_no, g.kind, g.kind_native, g.instruction, g.intro_audio
+             FROM exam_questions q
+             JOIN exam_groups g ON g.id = q.group_id
+             JOIN exam_sections s ON s.id = g.section_id
+             JOIN exams e ON e.id = q.exam_id
+             ORDER BY e.year DESC, e.month DESC, e.id, s.sort_order, g.sort_order, CAST(q.q_no AS INTEGER), q.q_no",
+        )
+        .map_err(|e| e.to_string())?;
+
+    let rows = stmt
+        .query_map([], |r| {
+            let qid: String = r.get(0)?;
+            let opts_s: String = r.get(4)?;
+            let script_s: String = r.get(11)?;
+            let sec_key: String = r.get(20)?;
+            let gno: i32 = r.get(21)?;
+            Ok(PracticeQuestionItem {
+                exam_id: r.get(17)?,
+                exam_label: r.get(18)?,
+                exam_kind: r.get(19)?,
+                group_kind: r.get(22)?,
+                group_kind_native: r.get(23)?,
+                instruction: r.get(24)?,
+                intro_audio: r.get(25)?,
+                question: ExamQuestion {
+                    id: qid,
+                    group_no: gno,
+                    section_key: sec_key,
+                    q_no: r.get(1)?,
+                    prompt_html: r.get(2)?,
+                    prompt_vi: r.get(3)?,
+                    options: serde_json::from_str(&opts_s).unwrap_or_default(),
+                    answer_index: r.get(5)?,
+                    explanation: r.get(6)?,
+                    grammar_note: r.get(7)?,
+                    audio_ref: r.get(8)?,
+                    duration_sec: r.get(9)?,
+                    answer_gap_sec: r.get(10)?,
+                    script: serde_json::from_str(&script_s).unwrap_or_default(),
+                    traps_vi: r.get(12)?,
+                    passage_id: r.get(13)?,
+                    passage_html: r.get(14)?,
+                    passage_vi: r.get(15)?,
+                    cue_text: r.get(16)?,
+                },
+                is_wrong: false,
+                starred: false,
+                last_selected: None,
+                attempts_count: 0,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+
+    let mut out = Vec::new();
+    for mut item in rows.flatten() {
+        if let Some(st) = status_map.get(&item.question.id) {
+            item.is_wrong = st.is_wrong;
+            item.starred = st.starred;
+            item.last_selected = st.last_selected;
+            item.attempts_count = st.attempts_count;
+        }
+        if only_unanswered && item.attempts_count > 0 {
+            continue;
+        }
+
+        let sec_key = item.question.section_key.as_str();
+        let gno = item.question.group_no;
+        let matches = match scope {
+            "ngon_ngu" | "lang" => matches!(sec_key, "moji" | "bunpou" | "lang" | "use_of_english"),
+            "dokkai" | "read" => matches!(sec_key, "dokkai" | "read"),
+            "doc" => item.exam_kind != "listening",
+            "nghe" | "listen" => item.exam_kind == "listening" || sec_key == "choukai",
+            "section" => sec_key == fval,
+            "exam" => item.exam_id == fval,
+            "mondai" => {
+                if let Some((k_part, no_part)) = fval.split_once(':') {
+                    let target_no = no_part.parse::<i32>().unwrap_or(-1);
+                    let kind_ok = if k_part == "listening" {
+                        item.exam_kind == "listening"
+                    } else {
+                        item.exam_kind != "listening"
+                    };
+                    kind_ok && gno == target_no
+                } else {
+                    false
+                }
+            }
+            "wrong" => item.is_wrong,
+            "starred" => item.starred,
+            _ => true,
+        };
+        if !matches {
+            continue;
+        }
+
+        if !search_lower.is_empty() {
+            let hay = format!(
+                "{} {} {} {} {}",
+                item.question.prompt_html.to_lowercase(),
+                item.question.prompt_vi.to_lowercase(),
+                item.question.explanation.to_lowercase(),
+                item.question.passage_html.to_lowercase(),
+                item.question.grammar_note.to_lowercase(),
+            );
+            if !hay.contains(&search_lower) {
+                continue;
+            }
+        }
+
+        out.push(item);
+    }
+
+    if matches!(scope, "all" | "tron" | "ngon_ngu" | "lang" | "dokkai" | "read" | "doc" | "nghe" | "listen" | "section" | "mondai") {
+        let mut rng = thread_rng();
+        out.shuffle(&mut rng);
+    }
+    out.truncate(limit);
+    Ok(out)
+}
+
+pub fn save_mock_result(
+    progress: &Connection,
+    pack_id: &str,
+    exam_id: &str,
+    title: &str,
+    mode: &str,
+    total_score: i32,
+    max_score: i32,
+    passed: bool,
+    section_scores_json: &str,
+    picks_json: &str,
+    config_json: &str,
+    duration_sec: i32,
+) -> Result<i64, String> {
+    let now = Utc::now().to_rfc3339();
+    progress
+        .execute(
+            "INSERT INTO mock_results
+             (pack_id, exam_id, title, mode, total_score, max_score, passed, section_scores_json, picks_json, config_json, duration_sec, created_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+            params![
+                pack_id,
+                exam_id,
+                title,
+                mode,
+                total_score,
+                max_score,
+                if passed { 1 } else { 0 },
+                section_scores_json,
+                picks_json,
+                config_json,
+                duration_sec,
+                now
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+    Ok(progress.last_insert_rowid())
+}
+
+pub fn list_mock_results(progress: &Connection, pack_id: &str, limit: usize) -> Result<Vec<MockResultItem>, String> {
+    let mut stmt = progress
+        .prepare(
+            "SELECT id, exam_id, COALESCE(title, ''), mode, total_score, max_score, passed, section_scores_json, COALESCE(picks_json, '{}'), COALESCE(config_json, '{}'), duration_sec, created_at
+             FROM mock_results WHERE pack_id = ?1 ORDER BY id DESC LIMIT ?2",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![pack_id, limit as i64], |r| {
+            let sec_s: String = r.get(7)?;
+            let picks_s: String = r.get(8)?;
+            let cfg_s: String = r.get(9)?;
+            Ok(MockResultItem {
+                id: r.get(0)?,
+                exam_id: r.get(1)?,
+                title: r.get(2)?,
+                mode: r.get(3)?,
+                total_score: r.get(4)?,
+                max_score: r.get(5)?,
+                passed: r.get::<_, i32>(6)? > 0,
+                section_scores: serde_json::from_str(&sec_s).unwrap_or(Value::Object(Default::default())),
+                picks: serde_json::from_str(&picks_s).unwrap_or(Value::Object(Default::default())),
+                config: serde_json::from_str(&cfg_s).unwrap_or(Value::Object(Default::default())),
+                duration_sec: r.get(10)?,
+                created_at: r.get(11)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(rows.filter_map(Result::ok).collect())
 }

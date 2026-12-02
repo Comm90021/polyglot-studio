@@ -49,14 +49,35 @@ CREATE TABLE IF NOT EXISTS mock_results (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     pack_id TEXT NOT NULL,
     exam_id TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
     mode TEXT NOT NULL DEFAULT 'timed',      -- timed | random_mix | section
     total_score INTEGER NOT NULL,
     max_score INTEGER NOT NULL,
     passed INTEGER NOT NULL DEFAULT 0,
     section_scores_json TEXT NOT NULL,       -- {"lang": 42, "read": 38, "listen": 40}
+    picks_json TEXT NOT NULL DEFAULT '{}',
+    config_json TEXT NOT NULL DEFAULT '{}',
     duration_sec INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS question_status (
+    pack_id TEXT NOT NULL,
+    question_id TEXT NOT NULL,
+    exam_id TEXT NOT NULL,
+    section_key TEXT NOT NULL,
+    group_no INTEGER NOT NULL DEFAULT 0,
+    last_selected INTEGER,
+    is_correct INTEGER NOT NULL DEFAULT 0,
+    is_wrong INTEGER NOT NULL DEFAULT 0,
+    starred INTEGER NOT NULL DEFAULT 0,
+    attempts_count INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (pack_id, question_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_qs_wrong ON question_status(pack_id, is_wrong);
+CREATE INDEX IF NOT EXISTS idx_qs_star ON question_status(pack_id, starred);
 
 CREATE TABLE IF NOT EXISTS article_progress (
     pack_id TEXT NOT NULL,

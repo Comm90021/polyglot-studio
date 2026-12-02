@@ -15,7 +15,7 @@ const NAV_ITEMS: Array<{ id: RouteId; label: string; icon: string }> = [
   { id: 'vocab', label: 'Từ vựng', icon: '🗂️' },
   { id: 'reader', label: 'Đọc & Nghe', icon: '📖' },
   { id: 'exam', label: 'Luyện đề', icon: '📝' },
-  { id: 'media', label: 'Báo & AI', icon: '🎬' },
+  { id: 'media', label: 'Báo & Nguồn đọc', icon: '📰' },
   { id: 'packs', label: 'Gói & Cài đặt', icon: '🧩' },
 ];
 
@@ -52,6 +52,9 @@ async function renderShell() {
   `;
 
   const navigate = (route: RouteId) => {
+    if (route === 'exam' && store.route !== 'exam' && !store.subIntent) {
+      store.subIntent = 'exam_hub';
+    }
     store.route = route;
     void renderShell();
   };

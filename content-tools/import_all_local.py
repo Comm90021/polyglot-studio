@@ -8,6 +8,7 @@ from pathlib import Path
 
 from import_n2_exams import import_listening_exam_file, import_reading_exam_file
 from import_n2_vocab import import_n2_vocab
+from import_quality_readings import import_quality_readings
 from import_studio import import_studio_articles, import_studio_dict
 from pack_builder import ROOT_DIR, open_content_db
 
@@ -22,9 +23,10 @@ def main() -> None:
     conn = open_content_db("ja", reset=args.reset)
 
     tuvung_js = args.n2_dir / "Tu vung N2" / "data" / "tuvung.js"
+    tracnghiem_js = args.n2_dir / "Tu vung N2" / "data" / "tracnghiem.js"
     if tuvung_js.exists():
-        v_count = import_n2_vocab(tuvung_js, conn)
-        print(f"[vocab] {v_count} items")
+        v_count, q_count = import_n2_vocab(tuvung_js, conn, tracnghiem_js if tracnghiem_js.exists() else None)
+        print(f"[vocab] {v_count} items, {q_count} quizzes")
 
     exam_data_dir = args.n2_dir / "JLPT N2 - 32 đề web" / "data"
     if exam_data_dir.exists():
@@ -50,6 +52,11 @@ def main() -> None:
     if studio_db.exists():
         d_total = import_studio_dict(studio_db, conn)
         print(f"[dict] {d_total} entries")
+
+    quality_json = ROOT_DIR / "content-tools" / "quality_readings_ja.json"
+    if quality_json.exists():
+        q_total = import_quality_readings(quality_json, conn)
+        print(f"[media/readings] {q_total} curated short readings")
 
     conn.close()
 

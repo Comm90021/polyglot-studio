@@ -19,8 +19,9 @@ export async function renderDashboard(root: HTMLElement, navigate: (r: RouteId) 
         <div class="muted">Gói đang active: <b>${esc(pack.manifest.id)}</b> (${esc(pack.manifest.native_name)}) · ${pack.has_content_db ? 'SQLite đầy đủ' : 'Dữ liệu mẫu (chạy importer để nạp full)'}</div>
       </div>
       <div class="row">
-        <button class="btn primary" data-go="vocab">Ôn SRS (${dash.srs_due})</button>
-        <button class="btn" data-go="exam">Làm đề</button>
+        <button class="btn primary" data-go="vocab" data-intent="vocab_srs">Ôn SRS (${dash.srs_due})</button>
+        <button class="btn" data-go="exam" data-intent="exam_practice">🎯 Luyện từng câu</button>
+        <button class="btn" data-go="exam" data-intent="exam_draw">🎲 Bốc đề thi thử</button>
       </div>
     </div>
 
@@ -77,16 +78,22 @@ export async function renderDashboard(root: HTMLElement, navigate: (r: RouteId) 
     <div class="card">
       <h3>Bắt đầu nhanh</h3>
       <div class="row" style="margin-top:8px">
-        <button class="btn" data-go="vocab">Quét bảng từ vựng che cột</button>
-        <button class="btn" data-go="reader">Đọc & tô màu bài mới</button>
-        <button class="btn" data-go="exam">Bốc đề ngẫu nhiên</button>
-        <button class="btn" data-go="media">Báo, YouTube & Hội thoại AI</button>
-        <button class="btn" data-go="packs">Đổi / Thêm gói ngôn ngữ</button>
+        <button class="btn" data-go="vocab" data-intent="vocab_grid">🗂️ Quét từ vựng che cột</button>
+        <button class="btn" data-go="vocab" data-intent="vocab_quiz">📝 Trắc nghiệm từ vựng</button>
+        <button class="btn" data-go="reader">📖 Đọc & tô màu bài mới</button>
+        <button class="btn" data-go="exam" data-intent="exam_practice">🎯 Luyện từng câu</button>
+        <button class="btn" data-go="exam" data-intent="exam_draw">🎲 Bốc đề ngẫu nhiên</button>
+        <button class="btn" data-go="exam" data-intent="exam_wrong">❌ Ôn câu sai</button>
+        <button class="btn" data-go="media">📰 Báo, Nguồn đọc & AI</button>
+        <button class="btn" data-go="packs">🧩 Gói ngôn ngữ</button>
       </div>
     </div>
   `;
 
   root.querySelectorAll<HTMLElement>('[data-go]').forEach((btn) => {
-    btn.addEventListener('click', () => navigate(btn.dataset.go as RouteId));
+    btn.addEventListener('click', () => {
+      store.subIntent = btn.dataset.intent || '';
+      navigate(btn.dataset.go as RouteId);
+    });
   });
 }

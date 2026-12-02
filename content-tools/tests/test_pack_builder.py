@@ -12,6 +12,7 @@ from pathlib import Path
 TOOLS_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TOOLS_DIR))
 
+from import_quality_readings import import_quality_readings
 from pack_builder import ROOT_DIR, SCHEMA_PATH, clean_studio_markers, extract_assigned_json, seed_from_json
 
 
@@ -42,6 +43,20 @@ class PackBuilderTest(unittest.TestCase):
                 self.assertGreater(v_cnt, 0)
                 self.assertGreater(a_cnt, 0)
                 self.assertGreater(e_cnt, 0)
+
+    def test_curated_quality_readings_and_clean_sources(self) -> None:
+        sources_text = (ROOT_DIR / "packs" / "ja" / "sources.json").read_text(encoding="utf-8")
+        self.assertNotIn("nhk", sources_text.lower())
+        q_path = ROOT_DIR / "content-tools" / "quality_readings_ja.json"
+        schema_sql = SCHEMA_PATH.read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as tmp:
+            conn = sqlite3.connect(Path(tmp) / "ja.sqlite")
+            conn.executescript(schema_sql)
+            imported = import_quality_readings(q_path, conn)
+            m_cnt = conn.execute("SELECT COUNT(*) FROM media_items").fetchone()[0]
+            conn.close()
+            self.assertGreaterEqual(imported, 15)
+            self.assertEqual(m_cnt, imported)
 
 
 if __name__ == "__main__":

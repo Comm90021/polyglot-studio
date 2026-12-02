@@ -72,6 +72,10 @@ export interface SourceEntry {
   kind: string;
   url: string;
   topics: string[];
+  wiki?: string;
+  query?: string;
+  ndc?: string[];
+  description?: string;
 }
 
 export interface PackSummary {
@@ -132,6 +136,7 @@ export interface ArticleItem {
   questions: ArticleQuestion[];
   audio_ref: string;
   read_done: boolean;
+  marked_body?: string;
 }
 
 export interface ExamOption {
@@ -281,4 +286,91 @@ export interface DashboardSummary {
   attempts_total: number;
   attempts_correct: number;
   prediction: PassPrediction | null;
+}
+
+export interface VocabPage {
+  items: VocabItem[];
+  total: number;
+}
+
+export interface VocabQuizOption {
+  label: string;
+  meta: string;
+  is_correct: boolean;
+}
+
+export interface VocabQuizItem {
+  id: number;
+  vocab_id: string;
+  kind: string;
+  prompt: string;
+  prompt_reading: string;
+  prompt_meaning: string;
+  prompt_etymology: string;
+  options: VocabQuizOption[];
+  exam_refs: unknown[];
+  sources: unknown[];
+  mark_status: string;
+}
+
+export interface ExamGroupMeta {
+  exam_id: string;
+  exam_label: string;
+  year: number;
+  month: number;
+  kind: string;
+  section_key: string;
+  group_no: number;
+  group_kind: string;
+  group_kind_native: string;
+  question_count: number;
+  done_count: number;
+}
+
+export interface PracticeQuestionItem {
+  exam_id: string;
+  exam_label: string;
+  exam_kind: string;
+  group_kind: string;
+  group_kind_native: string;
+  instruction: string;
+  intro_audio: string;
+  question: ExamQuestion;
+  is_wrong: boolean;
+  starred: boolean;
+  last_selected: number | null;
+  attempts_count: number;
+}
+
+export interface QuestionStatusItem {
+  question_id: string;
+  exam_id: string;
+  section_key: string;
+  group_no: number;
+  last_selected: number | null;
+  is_correct: boolean;
+  is_wrong: boolean;
+  starred: boolean;
+  attempts_count: number;
+  updated_at: string;
+}
+
+export interface MockResultItem {
+  id: number;
+  exam_id: string;
+  title: string;
+  mode: string;
+  total_score: number;
+  max_score: number;
+  passed: boolean;
+  section_scores: Record<string, number>;
+  picks: Record<string, number>;
+  config: Record<string, unknown>;
+  duration_sec: number;
+  created_at: string;
+}
+
+export interface MondaiPick {
+  exam_id: string;
+  group_no: number;
 }

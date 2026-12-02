@@ -1,292 +1,887 @@
 import { api } from '../core/bridge';
+import {
+  PLACEHOLDER_OPTION_TEXT,
+  drawMondaiAssignments,
+  getSharedOptionImg,
+  isListeningPrintedOptions,
+  rerollMondaiAssignment,
+  scoreExamPaper,
+  type DrawOptions,
+} from '../core/exam_logic';
 import { store } from '../core/store';
-import { esc, showToast, speakText } from '../core/ui';
-import type { ExamPaper, ExamSummary } from '../core/types';
+import { esc, showToast } from '../core/ui';
+import type { ExamGroupMeta, ExamPaper, ExamSummary, MockResultItem, PracticeQuestionItem } from '../core/types';
+import {
+  buildCombinedFullPaper,
+  formatDurationMmSs,
+  hydrateMediaAssets,
+  renderPassagesAndQuestionsHtml,
+  renderSingleQuestionHtml,
+} from './exam_helpers';
 
-let currentPaper: ExamPaper | null = null;
-let mode: 'practice' | 'timed' = 'practice';
-let kindFilter: 'ALL' | 'reading_grammar' | 'listening' = 'ALL';
+type ExamViewMode =
+  | 'hub'
+  | 'practice'
+  | 'draw'
+  | 'mock_overview'
+  | 'mock_doc'
+  | 'mock_listen'
+  | 'mock_review'
+  | 'wrong'
+  | 'starred'
+  | 'browse';
+
+let viewMode: ExamViewMode = 'hub';
 let audioSpeed = 1.0;
-let answers: Record<string, number> = {};
-let revealed: Record<string, boolean> = {};
-let timerSec = 0;
-let timerHandle: number | null = null;
 
-function stopTimer() {
-  if (timerHandle !== null) {
-    window.clearInterval(timerHandle);
-    timerHandle = null;
+// Practice (Luyện từng câu) state
+let practiceTitle = 'Luyện từng câu';
+let practiceScope = 'tron';
+let practiceFilterVal = '';
+let practiceSearch = '';
+let practiceOnlyUnanswered = false;
+let practiceItems: PracticeQuestionItem[] = [];
+let practiceIdx = 0;
+let practicePicks = new Map<string, number>();
+let practiceUnlockedScript = new Set<string>();
+let practiceSession = { done: 0, correct: 0 };
+
+// Draw (Bốc đề) state
+let drawOpts: DrawOptions = {
+  fromYear: 2010,
+  toYear: 2026,
+  preferNew: true,
+  uniqueExam: true,
+  includeListening: true,
+};
+let drawnGroups: ExamGroupMeta[] = [];
+let allGroupMetaCache: ExamGroupMeta[] = [];
+
+// Mock / Review state
+let activeMockPaper: ExamPaper | null = null;
+let mockDocPicks: Record<string, number> = {};
+let mockListenPicks: Record<string, number> = {};
+let mockShowSheet = false;
+let mockElapsedSec = 0;
+let mockTimerHandle: number | null = null;
+let reviewPaper: ExamPaper | null = null;
+let reviewPicks: Record<string, number> = {};
+let reviewWrongOnly = false;
+
+// Listening continuous mock player state
+let listenAudio: HTMLAudioElement | null = null;
+let listenTrackIdx = 0;
+let listenPlaying = false;
+
+// Wrong bank state
+let wrongTab: 'doc' | 'nghe' = 'doc';
+let wrongSecFilter = 'all';
+
+// Browse exam/mondai state
+let browsePaper: ExamPaper | null = null;
+let browseSecKey = '';
+let browsePicks: Record<string, number> = {};
+
+function cleanupExamTimersAndAudio(): void {
+  if (mockTimerHandle !== null) {
+    window.clearInterval(mockTimerHandle);
+    mockTimerHandle = null;
   }
-}
-
-function fmtTime(sec: number): string {
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-}
-
-function renderQuestionCard(
-  q: ExamPaper['sections'][number]['groups'][number]['questions'][number],
-  secKey: string,
-  grpNo: number,
-): string {
-  const picked = answers[q.id];
-  const isShown = mode === 'practice' ? Boolean(picked) : Boolean(revealed[q.id]);
-  const uniqueImgs = Array.from(new Set(q.options.map((o) => o.img).filter((x): x is string => Boolean(x))));
-  const sharedImg = uniqueImgs.length === 1 ? uniqueImgs[0] : null;
-  return `
-    <div class="card" style="margin-bottom:12px;box-shadow:none;background:var(--surface-2)" data-q="${esc(q.id)}">
-      <div class="row" style="margin-bottom:8px">
-        <b>Câu ${esc(q.q_no)}</b>
-        ${
-          q.audio_ref
-            ? `<button class="btn sm primary" data-audio-play="${esc(q.audio_ref)}" data-audio-target="qaudio-${esc(q.id)}">▶ Nghe câu</button>
-               <select class="select" data-speed-for="qaudio-${esc(q.id)}" style="padding:3px 6px;font-size:12px">
-                 <option value="0.75" ${audioSpeed === 0.75 ? 'selected' : ''}>0.75x</option>
-                 <option value="1" ${audioSpeed === 1 ? 'selected' : ''}>1.0x</option>
-                 <option value="1.25" ${audioSpeed === 1.25 ? 'selected' : ''}>1.25x</option>
-               </select>`
-            : `<button class="btn sm" data-qspeak="${esc(q.id)}">🔊 Đọc câu</button>`
-        }
-      </div>
-      ${
-        q.audio_ref
-          ? `<div class="exam-audio-bar"><audio class="exam-audio" id="qaudio-${esc(q.id)}" controls preload="none" style="display:none" data-audio-src="${esc(q.audio_ref)}"></audio></div>`
-          : ''
-      }
-      <div class="lang-text" style="margin-bottom:8px">${q.prompt_html}</div>
-      ${
-        sharedImg
-          ? `<div class="q-diagram"><img class="exam-img" data-asset-img="${esc(sharedImg)}" alt="Hình câu ${esc(q.q_no)}" /></div>`
-          : ''
-      }
-      ${
-        q.options
-          .map((op, idx) => {
-            const optNo = idx + 1;
-            let cls = 'option-btn';
-            if (isShown) {
-              if (optNo === q.answer_index) cls += ' correct';
-              else if (picked === optNo) cls += ' wrong';
-            } else if (picked === optNo) {
-              cls += ' selected';
-            }
-            return `
-              <button class="${cls}" data-pick="${optNo}" data-qid="${esc(q.id)}" data-sec="${esc(secKey)}" data-grp="${grpNo}" data-ans="${q.answer_index}">
-                <b>${optNo}.</b> ${esc(op.text)}
-                ${!sharedImg && op.img ? `<div style="margin-top:6px"><img class="exam-img" data-asset-img="${esc(op.img)}" alt="Đáp án ${optNo}" /></div>` : ''}
-                ${isShown && op.meaning ? `<div class="muted" style="margin-top:3px">→ ${esc(op.meaning)}${op.reason ? ` — ${esc(op.reason)}` : ''}</div>` : ''}
-              </button>`;
-          })
-          .join('')
-      }
-      ${
-        isShown
-          ? `<div style="margin-top:8px;font-size:13px">
-              ${q.prompt_vi ? `<div><b>Dịch:</b> ${esc(q.prompt_vi)}</div>` : ''}
-              ${q.cue_text ? `<div><b>Câu dẫn trong bài:</b> <span class="lang-text" style="font-size:14px">${esc(q.cue_text)}</span></div>` : ''}
-              ${q.grammar_note ? `<div><b>Ghi chú:</b> ${esc(q.grammar_note)}</div>` : ''}
-              ${q.explanation ? `<div class="muted">${esc(q.explanation)}</div>` : ''}
-              ${q.traps_vi ? `<div class="muted" style="margin-top:4px"><b>Bẫy thường gặp:</b> ${esc(q.traps_vi)}</div>` : ''}
-              ${
-                q.script?.length
-                  ? `<details style="margin-top:6px"><summary>Script hội thoại</summary>${q.script
-                      .map((ln) => `<div><b>${esc(ln.sp)}:</b> ${esc(ln.text)} <span class="muted">(${esc(ln.vi)})</span></div>`)
-                      .join('')}</details>`
-                  : ''
-              }
-            </div>`
-          : ''
-      }
-    </div>`;
-}
-
-function renderGroupQuestions(
-  questions: ExamPaper['sections'][number]['groups'][number]['questions'],
-  secKey: string,
-  grpNo: number,
-): string {
-  const blocks: Array<{
-    passageId: string;
-    passageHtml: string;
-    passageVi: string;
-    qs: typeof questions;
-  }> = [];
-
-  for (const q of questions) {
-    const pid = q.passage_id || '';
-    const last = blocks[blocks.length - 1];
-    if (pid && last && last.passageId === pid) {
-      last.qs.push(q);
-    } else {
-      blocks.push({
-        passageId: pid,
-        passageHtml: q.passage_html || '',
-        passageVi: q.passage_vi || '',
-        qs: [q],
-      });
-    }
+  if (listenAudio) {
+    listenAudio.pause();
+    listenAudio.src = '';
+    listenAudio = null;
   }
+  listenPlaying = false;
+}
 
-  return blocks
-    .map((b) => {
-      const cardsHtml = b.qs.map((q) => renderQuestionCard(q, secKey, grpNo)).join('');
-      if (!b.passageHtml) return cardsHtml;
-      return `
-        <div class="passage-block">
-          <details class="card exam-passage" open>
-            <summary style="font-weight:700;cursor:pointer">📄 Bài đọc</summary>
-            <div class="lang-text passage-body">${b.passageHtml}</div>
-            ${
-              b.passageVi
-                ? `<details style="margin-top:10px"><summary class="muted" style="cursor:pointer">Bản dịch bài đọc</summary><div class="muted" style="white-space:pre-line;margin-top:6px;line-height:1.6">${esc(b.passageVi)}</div></details>`
-                : ''
-            }
-          </details>
-          ${cardsHtml}
-        </div>`;
-    })
-    .join('');
+export function consumeExamIntent(): void {
+  if (!store.subIntent) return;
+  if (store.subIntent === 'exam_practice') {
+    viewMode = 'hub';
+    store.subIntent = '';
+    // Launch random practice immediately
+    practiceScope = 'tron';
+    practiceTitle = 'Luyện từng câu · Trộn tất cả';
+    viewMode = 'practice';
+    practiceItems = [];
+  } else if (store.subIntent === 'exam_draw') {
+    viewMode = 'draw';
+    store.subIntent = '';
+  } else if (store.subIntent === 'exam_wrong') {
+    viewMode = 'wrong';
+    store.subIntent = '';
+  } else if (store.subIntent === 'exam_hub') {
+    viewMode = 'hub';
+    store.subIntent = '';
+  }
 }
 
 export async function renderExam(root: HTMLElement): Promise<void> {
   const pack = store.activePack;
   if (!pack) return;
+  consumeExamIntent();
   const packId = pack.manifest.id;
-  const exams: ExamSummary[] = await api.listExams(packId, kindFilter === 'ALL' ? undefined : kindFilter);
+  const bcp47 = pack.manifest.tts.bcp47;
 
-  if ((!currentPaper || !exams.some((e) => e.id === currentPaper!.id)) && exams.length > 0) {
-    currentPaper = await api.getExamPaper(packId, exams[0].id);
-  } else if (exams.length === 0) {
-    currentPaper = null;
+  if (viewMode === 'practice') {
+    await renderPracticeView(root, packId, bcp47);
+    return;
+  }
+  if (viewMode === 'draw') {
+    await renderDrawView(root, packId);
+    return;
+  }
+  if (viewMode === 'mock_overview') {
+    await renderMockOverview(root, packId);
+    return;
+  }
+  if (viewMode === 'mock_doc') {
+    await renderMockDocView(root, packId, bcp47);
+    return;
+  }
+  if (viewMode === 'mock_listen') {
+    await renderMockListenView(root, packId, bcp47);
+    return;
+  }
+  if (viewMode === 'mock_review') {
+    await renderMockReviewView(root, packId, bcp47);
+    return;
+  }
+  if (viewMode === 'wrong') {
+    await renderWrongView(root, packId, bcp47);
+    return;
+  }
+  if (viewMode === 'starred') {
+    await renderStarredView(root, packId, bcp47);
+    return;
+  }
+  if (viewMode === 'browse') {
+    await renderBrowseExamView(root, packId, bcp47);
+    return;
+  }
+
+  await renderHubView(root, packId);
+}
+
+async function startPractice(
+  root: HTMLElement,
+  packId: string,
+  title: string,
+  scope: string,
+  filterValue = '',
+  search = '',
+  onlyUnanswered = false,
+): Promise<void> {
+  cleanupExamTimersAndAudio();
+  practiceTitle = title;
+  practiceScope = scope;
+  practiceFilterVal = filterValue;
+  practiceSearch = search;
+  practiceOnlyUnanswered = onlyUnanswered;
+  practiceItems = await api.drawPracticeQuestions(packId, {
+    scope,
+    filterValue,
+    search,
+    onlyUnanswered,
+    limit: 150,
+  });
+  practiceIdx = 0;
+  practicePicks.clear();
+  practiceUnlockedScript.clear();
+  practiceSession = { done: 0, correct: 0 };
+  viewMode = 'practice';
+  void renderExam(root);
+}
+
+async function openCombinedExamMock(root: HTMLElement, packId: string, baseId: string, label: string): Promise<void> {
+  cleanupExamTimersAndAudio();
+  const exams = await api.listExams(packId);
+  const docMeta = exams.find((e) => e.id === baseId && e.kind !== 'listening');
+  const listenMeta = exams.find((e) => e.id === `${baseId}-listen` || (e.id === baseId && e.kind === 'listening'));
+  const docPaper = docMeta ? await api.getExamPaper(packId, docMeta.id) : null;
+  const listenPaper = listenMeta ? await api.getExamPaper(packId, listenMeta.id) : null;
+  activeMockPaper = buildCombinedFullPaper(docPaper, listenPaper, label);
+  mockDocPicks = {};
+  mockListenPicks = {};
+  mockElapsedSec = 0;
+  viewMode = 'mock_overview';
+  void renderExam(root);
+}
+
+async function renderHubView(root: HTMLElement, packId: string): Promise<void> {
+  cleanupExamTimersAndAudio();
+  const [exams, wrongList, starList, mockHistory, groupMeta] = await Promise.all([
+    api.listExams(packId),
+    api.listQuestionStatuses(packId, { onlyWrong: true }),
+    api.listQuestionStatuses(packId, { onlyStarred: true }),
+    api.listMockResults(packId, 8),
+    api.listExamGroupsMeta(packId),
+  ]);
+  allGroupMetaCache = groupMeta;
+
+  const docExams = exams.filter((e) => e.kind !== 'listening');
+  const listenExams = exams.filter((e) => e.kind === 'listening');
+
+  // Unique Mondai kinds for "Học theo dạng"
+  const docMondais = Array.from(
+    new Map(
+      groupMeta
+        .filter((g) => g.kind !== 'listening')
+        .map((g) => [g.group_no, g]),
+    ).values(),
+  ).sort((a, b) => a.group_no - b.group_no);
+
+  const listenMondais = Array.from(
+    new Map(
+      groupMeta
+        .filter((g) => g.kind === 'listening')
+        .map((g) => [g.group_no, g]),
+    ).values(),
+  ).sort((a, b) => a.group_no - b.group_no);
+
+  root.innerHTML = `
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Luyện đề & Thi thử</h1>
+        <div class="muted">${docExams.length} đề Đọc/Ngữ pháp · ${listenExams.length} đề Nghe hiểu · Luyện từng câu, Bốc đề ngẫu nhiên, Thi thử có đồng hồ</div>
+      </div>
+      <div class="row">
+        <button class="btn sm" id="hub-wrong">❌ Câu sai (${wrongList.length})</button>
+        <button class="btn sm" id="hub-star">⭐ Đánh dấu (${starList.length})</button>
+      </div>
+    </div>
+
+    <div class="grid-cards">
+      <div class="card">
+        <h3>🎯 Luyện từng câu</h3>
+        <div class="muted" style="margin-bottom:10px">Hiện từng câu một, chấm & giải thích ngay, tự ghi nhớ câu sai.</div>
+        <div class="row" style="margin-bottom:10px">
+          <button class="btn primary sm" data-pstart="ngon_ngu" data-ptitle="Luyện từng câu · Ngôn ngữ">🎲 Ngôn ngữ</button>
+          <button class="btn primary sm" data-pstart="dokkai" data-ptitle="Luyện từng câu · Đọc hiểu">🎲 Đọc hiểu</button>
+          <button class="btn primary sm" data-pstart="nghe" data-ptitle="Luyện từng câu · Nghe hiểu">🎲 Nghe hiểu</button>
+          <button class="btn sm" data-pstart="tron" data-ptitle="Luyện từng câu · Trộn tất cả">🎲 Trộn tất cả</button>
+        </div>
+        <div class="row">
+          <input class="input" id="hub-search-q" placeholder="Tìm câu hỏi, ngữ pháp..." style="flex:1;min-width:140px" />
+          <button class="btn sm" id="hub-search-go">Tìm & Luyện</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>✍️ Làm đề thi thử</h3>
+        <div class="muted" style="margin-bottom:10px">Bốc đề 14 Mondai Đọc + 5 Mondai Nghe, đồng hồ thi thật, chấm điểm /180.</div>
+        <div class="row" style="margin-bottom:10px">
+          <button class="btn primary" id="hub-draw">🎲 Bốc đề ngẫu nhiên</button>
+        </div>
+        <div class="row">
+          <select class="select" id="hub-mock-exam" style="flex:1;min-width:160px">
+            ${docExams.map((e) => `<option value="${esc(e.id)}">${esc(e.label)} (${e.question_count} câu)</option>`).join('')}
+          </select>
+          <button class="btn sm" id="hub-mock-go">Làm nguyên đề này</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid-cards">
+      <button type="button" class="card" id="hub-wrong-card" style="text-align:left;cursor:pointer">
+        <div class="row">
+          <b>❌ Câu đã sai</b>
+          <span class="spacer"></span>
+          <span class="badge unknown">${wrongList.length} câu</span>
+        </div>
+        <div class="muted" style="margin-top:6px">Tách Ngôn ngữ+Đọc hiểu và Nghe. Làm đúng 1 lần hoặc bấm Đã hiểu là tự bỏ.</div>
+      </button>
+
+      <button type="button" class="card" id="hub-star-card" style="text-align:left;cursor:pointer">
+        <div class="row">
+          <b>⭐ Câu đã đánh dấu</b>
+          <span class="spacer"></span>
+          <span class="badge">${starList.length} câu</span>
+        </div>
+        <div class="muted" style="margin-top:6px">Xem lại và luyện các câu bạn đã gắn sao.</div>
+      </button>
+    </div>
+
+    ${
+      mockHistory.length > 0
+        ? `<div class="card" style="margin-bottom:16px">
+            <h3>📊 Lịch sử làm đề gần đây</h3>
+            <div style="display:grid;gap:6px">
+              ${mockHistory
+                .map(
+                  (m) => `
+                <div class="row" style="padding:6px 0;border-bottom:1px solid var(--border)">
+                  <b>${esc(m.title || m.exam_id)}</b>
+                  <span class="badge">${esc(m.mode)}</span>
+                  <span class="muted">${m.total_score}/${m.max_score}</span>
+                  <span class="muted">${new Date(m.created_at).toLocaleString('vi-VN')}</span>
+                  <span class="spacer"></span>
+                  <button class="btn sm" data-replay-mock="${m.id}">Xem lại</button>
+                </div>`,
+                )
+                .join('')}
+            </div>
+          </div>`
+        : ''
+    }
+
+    <div class="card" style="margin-bottom:16px">
+      <h3>📚 Luyện từng câu theo dạng (問題)</h3>
+      <div class="muted" style="margin-bottom:8px">Ngôn ngữ & Đọc hiểu</div>
+      <div class="row" style="margin-bottom:12px">
+        ${docMondais
+          .map(
+            (m) =>
+              `<button class="btn sm" data-pmondai="reading:${m.group_no}" data-ptitle="問題 ${m.group_no} · ${esc(m.group_kind)}">問題${m.group_no} · ${esc(m.group_kind)}</button>`,
+          )
+          .join('')}
+      </div>
+      ${
+        listenMondais.length
+          ? `<div class="muted" style="margin-bottom:8px">Nghe hiểu (聴解)</div>
+             <div class="row">
+               ${listenMondais
+                 .map(
+                   (m) =>
+                     `<button class="btn sm" data-pmondai="listening:${m.group_no}" data-ptitle="聴解 問題 ${m.group_no} · ${esc(m.group_kind)}">聴解 問題${m.group_no} · ${esc(m.group_kind)}</button>`,
+                 )
+                 .join('')}
+             </div>`
+          : ''
+      }
+    </div>
+
+    <div class="card">
+      <h3>🗂️ Duyệt theo kỳ thi (${exams.length} phần đề)</h3>
+      <div class="exam-hub-grid">
+        ${docExams
+          .map((e) => {
+            const hasListen = listenExams.some((l) => l.id === `${e.id}-listen`);
+            return `
+              <div class="card" style="box-shadow:none;background:var(--surface-2)">
+                <div style="font-weight:700">${esc(e.label)}</div>
+                <div class="muted" style="margin:4px 0 8px">${e.question_count} câu đọc/ngữ pháp${hasListen ? ' + phần Nghe' : ''}</div>
+                <div class="row">
+                  <button class="btn sm" data-browse-ex="${esc(e.id)}">📖 Xem đề</button>
+                  ${hasListen ? `<button class="btn sm" data-browse-ex="${esc(e.id)}-listen">🎧 Xem nghe</button>` : ''}
+                  <button class="btn sm primary" data-mock-base="${esc(e.id)}" data-label="${esc(e.label)}">✍ Thi thử</button>
+                </div>
+              </div>`;
+          })
+          .join('')}
+      </div>
+    </div>
+  `;
+
+  root.querySelector('#hub-wrong')?.addEventListener('click', () => {
+    viewMode = 'wrong';
+    void renderExam(root);
+  });
+  root.querySelector('#hub-wrong-card')?.addEventListener('click', () => {
+    viewMode = 'wrong';
+    void renderExam(root);
+  });
+  root.querySelector('#hub-star')?.addEventListener('click', () => {
+    viewMode = 'starred';
+    void renderExam(root);
+  });
+  root.querySelector('#hub-star-card')?.addEventListener('click', () => {
+    viewMode = 'starred';
+    void renderExam(root);
+  });
+  root.querySelector('#hub-draw')?.addEventListener('click', () => {
+    viewMode = 'draw';
+    void renderExam(root);
+  });
+  root.querySelector('#hub-mock-go')?.addEventListener('click', () => {
+    const sel = root.querySelector<HTMLSelectElement>('#hub-mock-exam');
+    const id = sel?.value;
+    const lbl = sel?.selectedOptions[0]?.textContent || id || '';
+    if (id) void openCombinedExamMock(root, packId, id, lbl);
+  });
+  root.querySelector('#hub-search-go')?.addEventListener('click', () => {
+    const q = root.querySelector<HTMLInputElement>('#hub-search-q')?.value.trim() || '';
+    if (!q) {
+      showToast('Nhập từ khóa cần tìm');
+      return;
+    }
+    void startPractice(root, packId, `Tìm: "${q}"`, 'search', '', q, false);
+  });
+
+  root.querySelectorAll<HTMLElement>('[data-pstart]').forEach((b) => {
+    b.addEventListener('click', () => {
+      void startPractice(root, packId, b.dataset.ptitle || 'Luyện từng câu', b.dataset.pstart!);
+    });
+  });
+  root.querySelectorAll<HTMLElement>('[data-pmondai]').forEach((b) => {
+    b.addEventListener('click', () => {
+      void startPractice(root, packId, b.dataset.ptitle || 'Luyện theo dạng', 'mondai', b.dataset.pmondai!);
+    });
+  });
+  root.querySelectorAll<HTMLElement>('[data-mock-base]').forEach((b) => {
+    b.addEventListener('click', () => {
+      void openCombinedExamMock(root, packId, b.dataset.mockBase!, b.dataset.label || b.dataset.mockBase!);
+    });
+  });
+  root.querySelectorAll<HTMLElement>('[data-browse-ex]').forEach((b) => {
+    b.addEventListener('click', async () => {
+      browsePaper = await api.getExamPaper(packId, b.dataset.browseEx!);
+      browseSecKey = browsePaper.sections[0]?.key || '';
+      browsePicks = {};
+      viewMode = 'browse';
+      void renderExam(root);
+    });
+  });
+  root.querySelectorAll<HTMLElement>('[data-replay-mock]').forEach((b) => {
+    b.addEventListener('click', async () => {
+      const id = Number(b.dataset.replayMock);
+      const item = mockHistory.find((m) => m.id === id);
+      if (!item) return;
+      const cfg = item.config as { picks_meta?: Array<{ exam_id: string; group_no: number }>; base_id?: string };
+      if (cfg?.picks_meta?.length) {
+        reviewPaper = await api.buildCustomExam(packId, item.title, cfg.picks_meta);
+      } else {
+        reviewPaper = await api.getExamPaper(packId, item.exam_id);
+      }
+      reviewPicks = item.picks || {};
+      reviewWrongOnly = false;
+      viewMode = 'mock_review';
+      void renderExam(root);
+    });
+  });
+}
+
+async function renderPracticeView(root: HTMLElement, packId: string, bcp47: string): Promise<void> {
+  if (practiceItems.length === 0) {
+    practiceItems = await api.drawPracticeQuestions(packId, {
+      scope: practiceScope,
+      filterValue: practiceFilterVal,
+      search: practiceSearch,
+      onlyUnanswered: practiceOnlyUnanswered,
+      limit: 150,
+    });
+    practiceIdx = 0;
+  }
+
+  const item = practiceItems[practiceIdx];
+
+  root.innerHTML = `
+    <div class="page-header">
+      <div>
+        <div class="row" style="margin-bottom:4px">
+          <button class="btn sm" id="pr-back">← Trang chủ Luyện đề</button>
+          <span class="badge">${esc(practiceTitle)}</span>
+        </div>
+        <h1 class="page-title">${item ? `${esc(item.exam_label)} · 問題 ${item.question.group_no}` : esc(practiceTitle)}</h1>
+        <div class="muted">
+          ${item ? `Câu ${practiceIdx + 1}/${practiceItems.length} · ${esc(item.group_kind)} · Phiên này: đã làm ${practiceSession.done} · đúng ${practiceSession.correct}` : 'Không có câu nào khớp'}
+        </div>
+      </div>
+      <div class="row">
+        <label class="row" style="font-size:13px"><input type="checkbox" id="pr-unans" ${practiceOnlyUnanswered ? 'checked' : ''}/> Chỉ câu chưa làm</label>
+        <button class="btn sm" id="pr-redraw">🎲 Đổi bộ câu</button>
+      </div>
+    </div>
+
+    <div id="pr-body">
+      ${
+        !item
+          ? `<div class="card">Chưa có câu hỏi nào trong mục này. Hãy bỏ lọc "Chỉ câu chưa làm" hoặc quay lại Trang chủ Luyện đề.</div>`
+          : `<div class="card" style="margin-bottom:12px">
+              <div class="row" style="margin-bottom:8px">
+                <b>問題 ${item.question.group_no} · ${esc(item.group_kind)}</b>
+                <span class="muted">${esc(item.group_kind_native)}</span>
+                ${
+                  item.intro_audio
+                    ? `<button class="btn sm" data-audio-play="${esc(item.intro_audio)}" data-audio-target="pr-intro-audio">🔊 Nghe hướng dẫn Mondai</button>
+                       <audio class="exam-audio" id="pr-intro-audio" controls preload="none" style="display:none;height:32px"></audio>`
+                    : ''
+                }
+              </div>
+              <div class="muted" style="margin-bottom:10px">${esc(item.instruction)}</div>
+              ${renderPassagesAndQuestionsHtml(
+                [item.question],
+                {
+                  examId: item.exam_id,
+                  sectionKey: item.question.section_key,
+                  groupNo: item.question.group_no,
+                  examKind: item.exam_kind,
+                  revealAnswer: practicePicks.has(item.question.id),
+                  hideUnprintedListeningText: true,
+                  audioSpeed,
+                  starred: item.starred,
+                  isWrong: item.is_wrong,
+                  showStarBtn: true,
+                  showRetryBtn: true,
+                  showUnderstoodBtn: true,
+                  showUnlockScriptBtn: true,
+                  scriptUnlocked: practiceUnlockedScript.has(item.question.id),
+                },
+                { [item.question.id]: practicePicks.get(item.question.id) },
+                practicePicks.has(item.question.id),
+              )}
+              <div class="row" style="margin-top:12px">
+                <button class="btn" id="pr-prev" ${practiceIdx <= 0 ? 'disabled' : ''}>‹ Câu trước</button>
+                <span class="spacer"></span>
+                <button class="btn primary" id="pr-next">${practiceIdx + 1 < practiceItems.length ? 'Câu tiếp ›' : 'Nạp thêm câu ›'}</button>
+              </div>
+            </div>`
+      }
+    </div>
+  `;
+
+  root.querySelector('#pr-back')?.addEventListener('click', () => {
+    cleanupExamTimersAndAudio();
+    viewMode = 'hub';
+    void renderExam(root);
+  });
+  root.querySelector<HTMLInputElement>('#pr-unans')?.addEventListener('change', (e) => {
+    practiceOnlyUnanswered = (e.target as HTMLInputElement).checked;
+    practiceItems = [];
+    void renderExam(root);
+  });
+  root.querySelector('#pr-redraw')?.addEventListener('click', () => {
+    practiceItems = [];
+    void renderExam(root);
+  });
+
+  if (!item) return;
+
+  hydrateMediaAssets(root, packId, bcp47, () => audioSpeed);
+
+  root.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (practicePicks.has(item.question.id)) return;
+      const pick = Number(btn.dataset.pick);
+      const ok = pick === item.question.answer_index;
+      practicePicks.set(item.question.id, pick);
+      practiceSession.done += 1;
+      if (ok) practiceSession.correct += 1;
+      item.is_wrong = !ok;
+      await api.recordAttempt(packId, {
+        examId: item.exam_id,
+        sectionKey: item.question.section_key,
+        groupNo: item.question.group_no,
+        questionId: item.question.id,
+        selectedIndex: pick,
+        isCorrect: ok,
+        elapsedMs: 3000,
+      });
+      if (ok && practiceScope === 'wrong') {
+        showToast('✔ Đúng — đã bỏ khỏi danh sách câu sai');
+      }
+      void renderExam(root);
+    });
+  });
+
+  root.querySelector('[data-unlock-script]')?.addEventListener('click', () => {
+    practiceUnlockedScript.add(item.question.id);
+    void renderExam(root);
+  });
+  root.querySelector('[data-retry-q]')?.addEventListener('click', () => {
+    practicePicks.delete(item.question.id);
+    void renderExam(root);
+  });
+  root.querySelector('[data-star-q]')?.addEventListener('click', async () => {
+    item.starred = await api.toggleQuestionStar(packId, {
+      examId: item.exam_id,
+      sectionKey: item.question.section_key,
+      groupNo: item.question.group_no,
+      questionId: item.question.id,
+    });
+    void renderExam(root);
+  });
+  root.querySelector('[data-understood-q]')?.addEventListener('click', async () => {
+    await api.markQuestionUnderstood(packId, item.question.id);
+    item.is_wrong = false;
+    showToast('Đã bỏ khỏi danh sách câu sai');
+    void renderExam(root);
+  });
+  root.querySelector('#pr-prev')?.addEventListener('click', () => {
+    if (practiceIdx > 0) {
+      practiceIdx -= 1;
+      void renderExam(root);
+    }
+  });
+  root.querySelector('#pr-next')?.addEventListener('click', () => {
+    if (practiceIdx + 1 < practiceItems.length) {
+      practiceIdx += 1;
+    } else {
+      practiceItems = [];
+    }
+    void renderExam(root);
+  });
+}
+
+async function renderDrawView(root: HTMLElement, packId: string): Promise<void> {
+  if (!allGroupMetaCache.length) {
+    allGroupMetaCache = await api.listExamGroupsMeta(packId);
+  }
+  if (!drawnGroups.length && allGroupMetaCache.length) {
+    drawnGroups = drawMondaiAssignments(allGroupMetaCache, drawOpts);
   }
 
   root.innerHTML = `
     <div class="page-header">
       <div>
-        <h1 class="page-title">Luyện đề & Thi thử · ${esc(pack.manifest.name)}</h1>
-        <div class="muted">Luyện từng dạng (Mondai / Part) · Bốc đề ngẫu nhiên · Nghe hiểu kèm Audio, Hình & Script</div>
-      </div>
-      <div class="row">
-        <select class="select" id="ex-kind">
-          <option value="ALL" ${kindFilter === 'ALL' ? 'selected' : ''}>Tất cả dạng đề</option>
-          <option value="reading_grammar" ${kindFilter === 'reading_grammar' ? 'selected' : ''}>Từ vựng · Ngữ pháp · Đọc hiểu</option>
-          <option value="listening" ${kindFilter === 'listening' ? 'selected' : ''}>Nghe hiểu (Choukai)</option>
-        </select>
-        <select class="select" id="ex-select">
-          ${exams.map((e) => `<option value="${esc(e.id)}" ${currentPaper?.id === e.id ? 'selected' : ''}>${esc(e.label)} (${e.question_count} câu)</option>`).join('')}
-        </select>
-        <button class="btn" id="ex-random">🎲 Bốc đề ngẫu nhiên</button>
-        <button class="btn ${mode === 'timed' ? 'primary' : ''}" id="ex-mode">
-          ${mode === 'timed' ? `⏱ Đang thi: ${fmtTime(timerSec)}` : 'Chế độ: Luyện từng câu'}
-        </button>
+        <button class="btn sm" id="dr-back" style="margin-bottom:4px">← Trang chủ Luyện đề</button>
+        <h1 class="page-title">🎲 Bốc đề ngẫu nhiên (theo Mondai chuẩn)</h1>
+        <div class="muted">Mỗi Mondai bốc từ 1 đề thi thật khác nhau — bấm ↻ để bốc lại riêng từng phần trước khi làm bài</div>
       </div>
     </div>
 
-    <div id="exam-paper-box"></div>
-  `;
-
-  root.querySelector<HTMLSelectElement>('#ex-kind')?.addEventListener('change', (e) => {
-    stopTimer();
-    kindFilter = (e.target as HTMLSelectElement).value as 'ALL' | 'reading_grammar' | 'listening';
-    currentPaper = null;
-    answers = {};
-    revealed = {};
-    void renderExam(root);
-  });
-
-  root.querySelector<HTMLSelectElement>('#ex-select')?.addEventListener('change', async (e) => {
-    stopTimer();
-    const id = (e.target as HTMLSelectElement).value;
-    currentPaper = await api.getExamPaper(packId, id);
-    answers = {};
-    revealed = {};
-    void renderExam(root);
-  });
-
-  root.querySelector('#ex-random')?.addEventListener('click', async () => {
-    stopTimer();
-    const kind = currentPaper?.kind || 'reading_grammar';
-    currentPaper = await api.buildRandomExam(packId, kind);
-    answers = {};
-    revealed = {};
-    showToast('Đã bốc đề ngẫu nhiên từ ngân hàng đề');
-    void renderExam(root);
-  });
-
-  root.querySelector('#ex-mode')?.addEventListener('click', () => {
-    if (mode === 'practice') {
-      mode = 'timed';
-      timerSec = currentPaper?.sections.reduce((acc, s) => acc + (s.duration_sec || 0), 0) || 1800;
-      stopTimer();
-      timerHandle = window.setInterval(() => {
-        timerSec = Math.max(0, timerSec - 1);
-        const btn = root.querySelector('#ex-mode');
-        if (btn) btn.textContent = `⏱ Đang thi: ${fmtTime(timerSec)}`;
-        if (timerSec === 0) {
-          stopTimer();
-          showToast('Hết giờ làm bài!');
-        }
-      }, 1000);
-    } else {
-      stopTimer();
-      mode = 'practice';
-    }
-    void renderExam(root);
-  });
-
-  const box = root.querySelector<HTMLElement>('#exam-paper-box')!;
-  if (!currentPaper) {
-    box.innerHTML = `<div class="card">Chưa có đề nào trong gói này.</div>`;
-    return;
-  }
-
-  let totalQs = 0;
-  let totalDone = 0;
-  let totalCorrect = 0;
-  for (const s of currentPaper.sections) {
-    for (const g of s.groups) {
-      for (const q of g.questions) {
-        totalQs += 1;
-        if (answers[q.id]) {
-          totalDone += 1;
-          if (answers[q.id] === q.answer_index) totalCorrect += 1;
-        }
-      }
-    }
-  }
-
-  box.innerHTML = `
     <div class="card" style="margin-bottom:14px">
       <div class="row">
-        <b>${esc(currentPaper.label)}</b>
-        <span class="badge">${esc(currentPaper.level)}</span>
-        <span class="muted">Đã chọn: ${totalDone}/${totalQs} · Đúng: ${totalCorrect}</span>
+        <label class="row" style="gap:6px">Năm từ <input class="input" type="number" id="dr-from" value="${drawOpts.fromYear}" min="2010" max="2026" style="width:85px" /></label>
+        <label class="row" style="gap:6px">đến <input class="input" type="number" id="dr-to" value="${drawOpts.toYear}" min="2010" max="2026" style="width:85px" /></label>
+        <label class="row" style="gap:5px"><input type="checkbox" id="dr-new" ${drawOpts.preferNew ? 'checked' : ''}/> Ưu tiên Mondai chưa làm</label>
+        <label class="row" style="gap:5px"><input type="checkbox" id="dr-uniq" ${drawOpts.uniqueExam ? 'checked' : ''}/> Hạn chế trùng kỳ</label>
+        <label class="row" style="gap:5px"><input type="checkbox" id="dr-listen" ${drawOpts.includeListening ? 'checked' : ''}/> Gồm phần Nghe</label>
         <span class="spacer"></span>
-        ${mode === 'timed' ? `<button class="btn primary sm" id="ex-grade">Nộp bài & Chấm điểm</button>` : ''}
+        <button class="btn primary" id="dr-roll">🎲 Bốc đề mới</button>
       </div>
     </div>
 
-    ${currentPaper.sections
+    <div class="card">
+      <div class="table-wrap" style="margin-bottom:14px">
+        <table>
+          <thead><tr><th>Phần</th><th>問題</th><th>Dạng bài</th><th>Lấy từ kỳ</th><th>Số câu</th><th>Bốc lại</th></tr></thead>
+          <tbody>
+            ${
+              drawnGroups.length === 0
+                ? `<tr><td colspan="6" class="muted">Không có Mondai phù hợp khoảng năm này.</td></tr>`
+                : drawnGroups
+                    .map(
+                      (g, i) => `
+                    <tr>
+                      <td>${g.kind === 'listening' ? '聴解 (Nghe)' : '言語知識・読解'}</td>
+                      <td><b>問題 ${g.group_no}</b></td>
+                      <td>${esc(g.group_kind)} <span class="muted">${esc(g.group_kind_native)}</span></td>
+                      <td>${esc(g.exam_label)}</td>
+                      <td>${g.question_count}</td>
+                      <td><button class="btn sm" data-reroll="${i}">↻</button></td>
+                    </tr>`,
+                    )
+                    .join('')
+            }
+          </tbody>
+        </table>
+      </div>
+      <div class="row">
+        <button class="btn primary" id="dr-start" ${drawnGroups.length === 0 ? 'disabled' : ''}>▶ Bắt đầu làm bộ đề này</button>
+      </div>
+    </div>
+  `;
+
+  root.querySelector('#dr-back')?.addEventListener('click', () => {
+    viewMode = 'hub';
+    void renderExam(root);
+  });
+  const syncOpts = () => {
+    drawOpts = {
+      fromYear: Number(root.querySelector<HTMLInputElement>('#dr-from')?.value || 2010),
+      toYear: Number(root.querySelector<HTMLInputElement>('#dr-to')?.value || 2026),
+      preferNew: Boolean(root.querySelector<HTMLInputElement>('#dr-new')?.checked),
+      uniqueExam: Boolean(root.querySelector<HTMLInputElement>('#dr-uniq')?.checked),
+      includeListening: Boolean(root.querySelector<HTMLInputElement>('#dr-listen')?.checked),
+    };
+  };
+  root.querySelector('#dr-roll')?.addEventListener('click', () => {
+    syncOpts();
+    drawnGroups = drawMondaiAssignments(allGroupMetaCache, drawOpts);
+    void renderExam(root);
+  });
+  root.querySelectorAll<HTMLElement>('[data-reroll]').forEach((b) => {
+    b.addEventListener('click', () => {
+      syncOpts();
+      const idx = Number(b.dataset.reroll);
+      const next = rerollMondaiAssignment(drawnGroups, idx, allGroupMetaCache, drawOpts);
+      if (next) drawnGroups[idx] = next;
+      else showToast('Không có kỳ khác phù hợp trong bộ lọc hiện tại');
+      void renderExam(root);
+    });
+  });
+  root.querySelector('#dr-start')?.addEventListener('click', async () => {
+    if (!drawnGroups.length) return;
+    activeMockPaper = await api.buildCustomExam(
+      packId,
+      'Đề bốc ngẫu nhiên',
+      drawnGroups.map((g) => ({ exam_id: g.exam_id, group_no: g.group_no })),
+    );
+    mockDocPicks = {};
+    mockListenPicks = {};
+    mockElapsedSec = 0;
+    viewMode = 'mock_overview';
+    void renderExam(root);
+  });
+}
+
+async function renderMockOverview(root: HTMLElement, packId: string): Promise<void> {
+  cleanupExamTimersAndAudio();
+  if (!activeMockPaper) {
+    viewMode = 'hub';
+    void renderExam(root);
+    return;
+  }
+  const docSecs = activeMockPaper.sections.filter((s) => s.key !== 'choukai');
+  const listenSecs = activeMockPaper.sections.filter((s) => s.key === 'choukai');
+  const docQCount = docSecs.reduce((a, s) => a + s.groups.reduce((b, g) => b + g.questions.length, 0), 0);
+  const listenQCount = listenSecs.reduce((a, s) => a + s.groups.reduce((b, g) => b + g.questions.length, 0), 0);
+  const history = await api.listMockResults(packId, 20);
+
+  root.innerHTML = `
+    <div class="page-header">
+      <div>
+        <button class="btn sm" id="mo-back" style="margin-bottom:4px">← Quay lại</button>
+        <h1 class="page-title">✍️ ${esc(activeMockPaper.label)}</h1>
+        <div class="muted">Làm bài thi thử nghiêm túc — ẩn toàn bộ đáp án & dịch cho tới khi nộp bài</div>
+      </div>
+    </div>
+
+    <div class="grid-cards">
+      ${
+        docQCount > 0
+          ? `<div class="card">
+              <h3>Phần 1 · 言語知識・読解</h3>
+              <div class="muted" style="margin-bottom:10px">${docQCount} câu · ${docSecs.reduce((a, s) => a + s.groups.length, 0)} Mondai · Thời gian chuẩn 105 phút</div>
+              <button class="btn primary" id="mo-start-doc">▶ Bắt đầu làm Phần 1</button>
+            </div>`
+          : ''
+      }
+      ${
+        listenQCount > 0
+          ? `<div class="card">
+              <h3>Phần 2 · 聴解 (Nghe hiểu)</h3>
+              <div class="muted" style="margin-bottom:10px">${listenQCount} câu · Phát nối liên tục như thi thật · Thời gian chuẩn 50 phút</div>
+              <button class="btn primary" id="mo-start-listen">🎧 Bắt đầu thi Phần Nghe</button>
+            </div>`
+          : ''
+      }
+    </div>
+
+    ${
+      history.length > 0
+        ? `<div class="card">
+            <h3>Lịch sử thi thử gần đây</h3>
+            ${history
+              .slice(0, 8)
+              .map(
+                (r) => `
+              <div class="row" style="padding:6px 0;border-bottom:1px solid var(--border)">
+                <b>${esc(r.title || r.exam_id)}</b>
+                <span class="badge">${esc(r.mode)}</span>
+                <span class="muted">${r.total_score}/${r.max_score} câu</span>
+                <span class="muted">${new Date(r.created_at).toLocaleString('vi-VN')}</span>
+              </div>`,
+              )
+              .join('')}
+          </div>`
+        : ''
+    }
+  `;
+
+  root.querySelector('#mo-back')?.addEventListener('click', () => {
+    viewMode = 'hub';
+    void renderExam(root);
+  });
+  root.querySelector('#mo-start-doc')?.addEventListener('click', () => {
+    mockElapsedSec = 0;
+    mockShowSheet = false;
+    viewMode = 'mock_doc';
+    void renderExam(root);
+  });
+  root.querySelector('#mo-start-listen')?.addEventListener('click', () => {
+    mockElapsedSec = 0;
+    listenTrackIdx = 0;
+    viewMode = 'mock_listen';
+    void renderExam(root);
+  });
+}
+
+async function renderMockDocView(root: HTMLElement, packId: string, bcp47: string): Promise<void> {
+  if (!activeMockPaper) {
+    viewMode = 'hub';
+    void renderExam(root);
+    return;
+  }
+  const docSecs = activeMockPaper.sections.filter((s) => s.key !== 'choukai');
+  const allDocQs = docSecs.flatMap((s) => s.groups.flatMap((g) => g.questions));
+  const totalGroups = docSecs.reduce((a, s) => a + s.groups.length, 0);
+  const fullLimitSec = totalGroups >= 14 ? 6300 : 0; // 105 phút cho đủ 14 Mondai
+
+  const updateClockText = (el: HTMLElement | null) => {
+    if (!el) return;
+    if (fullLimitSec > 0) {
+      const left = Math.max(0, fullLimitSec - mockElapsedSec);
+      el.textContent = `⏱ ${formatDurationMmSs(left)}`;
+    } else {
+      el.textContent = `⏱ ${formatDurationMmSs(mockElapsedSec)}`;
+    }
+  };
+
+  if (mockTimerHandle === null) {
+    mockTimerHandle = window.setInterval(() => {
+      mockElapsedSec += 1;
+      updateClockText(root.querySelector('#md-clock'));
+      if (fullLimitSec > 0 && mockElapsedSec === fullLimitSec) {
+        showToast('Hết giờ làm bài 105 phút!');
+      }
+    }, 1000);
+  }
+
+  const doneCount = allDocQs.filter((q) => mockDocPicks[q.id] != null).length;
+
+  root.innerHTML = `
+    <div class="card sticky-mock-bar" style="margin-bottom:14px">
+      <div class="row">
+        <button class="btn sm" id="md-back">← Bộ đề</button>
+        <b id="md-clock"></b>
+        <span class="badge" id="md-count">Đã chọn ${doneCount}/${allDocQs.length}</span>
+        <span class="spacer"></span>
+        <button class="btn sm" id="md-sheet-btn">📋 Phiếu (${allDocQs.length})</button>
+        <button class="btn primary sm" id="md-submit">Nộp bài</button>
+      </div>
+      ${
+        mockShowSheet
+          ? `<div class="sheet-grid" style="margin-top:10px">
+              ${allDocQs
+                .map(
+                  (q, idx) =>
+                    `<button type="button" class="btn sm ${mockDocPicks[q.id] != null ? 'primary' : ''}" data-jump-q="${esc(q.id)}">${idx + 1}</button>`,
+                )
+                .join('')}
+            </div>`
+          : ''
+      }
+    </div>
+
+    ${docSecs
       .map(
         (sec) => `
       <div class="card" style="margin-bottom:16px">
-        <h3>${esc(sec.label)} <span class="muted">(${esc(sec.label_vi)})</span></h3>
+        <h3>${esc(sec.label)} <span class="muted">${esc(sec.label_vi)}</span></h3>
         ${sec.groups
           .map(
             (grp) => `
-          <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
-            <div class="row" style="margin-bottom:4px">
-              <div style="font-weight:700">Phần ${grp.group_no}: ${esc(grp.kind)} <span class="muted">${esc(grp.kind_native)}</span></div>
-              ${
-                grp.intro_audio
-                  ? `<button class="btn sm" data-audio-play="${esc(grp.intro_audio)}" data-audio-target="intro-${esc(grp.id)}">🔊 Nghe hướng dẫn phần ${grp.group_no}</button>
-                     <audio class="exam-audio" id="intro-${esc(grp.id)}" controls preload="none" style="display:none;height:32px"></audio>`
-                  : ''
-              }
-            </div>
+          <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">
+            <div style="font-weight:700">問題 ${grp.group_no}: ${esc(grp.kind)} <span class="muted">${esc(grp.kind_native)}</span></div>
             <div class="muted" style="margin-bottom:10px">${esc(grp.instruction)}</div>
-            ${renderGroupQuestions(grp.questions, sec.key, grp.group_no)}
+            ${renderPassagesAndQuestionsHtml(
+              grp.questions,
+              {
+                examId: activeMockPaper!.id,
+                sectionKey: sec.key,
+                groupNo: grp.group_no,
+                examKind: 'reading_grammar',
+                revealAnswer: false,
+                hideUnprintedListeningText: false,
+                audioSpeed,
+                allowPickAfterReveal: true,
+              },
+              mockDocPicks,
+              false,
+            )}
           </div>`,
           )
           .join('')}
@@ -295,29 +890,708 @@ export async function renderExam(root: HTMLElement): Promise<void> {
       .join('')}
   `;
 
-  box.querySelector('#ex-grade')?.addEventListener('click', () => {
-    stopTimer();
-    if (!currentPaper) return;
-    for (const s of currentPaper.sections) {
-      for (const g of s.groups) {
-        for (const q of g.questions) revealed[q.id] = true;
-      }
-    }
-    showToast(`Kết quả: ${totalCorrect}/${totalQs} câu đúng`);
+  updateClockText(root.querySelector('#md-clock'));
+  hydrateMediaAssets(root, packId, bcp47, () => audioSpeed);
+
+  root.querySelector('#md-back')?.addEventListener('click', () => {
+    cleanupExamTimersAndAudio();
+    viewMode = 'mock_overview';
     void renderExam(root);
   });
+  root.querySelector('#md-sheet-btn')?.addEventListener('click', () => {
+    mockShowSheet = !mockShowSheet;
+    void renderExam(root);
+  });
+  root.querySelectorAll<HTMLElement>('[data-jump-q]').forEach((b) => {
+    b.addEventListener('click', () => {
+      document.getElementById(`qcard-${b.dataset.jumpQ!}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  });
 
-  box.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach((btn) => {
+  root.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const qid = btn.dataset.qid!;
+      const pick = Number(btn.dataset.pick);
+      mockDocPicks[qid] = pick;
+      const card = btn.closest('[data-q]');
+      card?.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach((b) => {
+        b.classList.toggle('selected', Number(b.dataset.pick) === pick);
+      });
+      const cnt = allDocQs.filter((q) => mockDocPicks[q.id] != null).length;
+      const badge = root.querySelector('#md-count');
+      if (badge) badge.textContent = `Đã chọn ${cnt}/${allDocQs.length}`;
+    });
+  });
+
+  root.querySelector('#md-submit')?.addEventListener('click', async () => {
+    const docOnlyPaper: ExamPaper = { ...activeMockPaper!, sections: docSecs };
+    const summary = scoreExamPaper(docOnlyPaper, mockDocPicks);
+    if (summary.blank > 0 && !window.confirm(`Còn ${summary.blank} câu chưa chọn. Vẫn nộp bài?`)) {
+      return;
+    }
+    const elapsed = mockElapsedSec;
+    cleanupExamTimersAndAudio();
+
+    for (const sec of docSecs) {
+      for (const grp of sec.groups) {
+        for (const q of grp.questions) {
+          const p = mockDocPicks[q.id];
+          if (p != null) {
+            await api.recordAttempt(packId, {
+              examId: activeMockPaper!.id,
+              sectionKey: sec.key,
+              groupNo: grp.group_no,
+              questionId: q.id,
+              selectedIndex: p,
+              isCorrect: p === q.answer_index,
+              elapsedMs: 3000,
+            });
+          }
+        }
+      }
+    }
+
+    await api.saveMockResult(packId, {
+      examId: activeMockPaper!.id,
+      title: `${activeMockPaper!.label} · Đọc & Ngữ pháp`,
+      mode: 'doc',
+      totalScore: summary.ok,
+      maxScore: summary.max,
+      passed: false,
+      sectionScores: {
+        lang: summary.scaled.lang ?? 0,
+        read: summary.scaled.read ?? 0,
+      },
+      picks: mockDocPicks,
+      config: drawnGroups.length ? { picks_meta: drawnGroups.map((g) => ({ exam_id: g.exam_id, group_no: g.group_no })) } : {},
+      durationSec: elapsed,
+    });
+
+    reviewPaper = docOnlyPaper;
+    reviewPicks = { ...mockDocPicks };
+    reviewWrongOnly = false;
+    viewMode = 'mock_review';
+    void renderExam(root);
+  });
+}
+
+async function renderMockListenView(root: HTMLElement, packId: string, bcp47: string): Promise<void> {
+  if (!activeMockPaper) {
+    viewMode = 'hub';
+    void renderExam(root);
+    return;
+  }
+  const listenSecs = activeMockPaper.sections.filter((s) => s.key === 'choukai');
+  const listenPaper: ExamPaper = { ...activeMockPaper, sections: listenSecs };
+
+  interface TrackItem {
+    rel: string;
+    label: string;
+    qids: string[];
+  }
+  const tracks: TrackItem[] = [];
+  for (const sec of listenSecs) {
+    for (const grp of sec.groups) {
+      if (grp.intro_audio) {
+        tracks.push({ rel: grp.intro_audio, label: `問題 ${grp.group_no} 説明`, qids: [] });
+      }
+      const seenRel = new Map<string, TrackItem>();
+      for (const q of grp.questions) {
+        if (!q.audio_ref) continue;
+        const ex = seenRel.get(q.audio_ref);
+        if (ex) ex.qids.push(q.id);
+        else {
+          const t: TrackItem = { rel: q.audio_ref, label: `問題 ${grp.group_no} · Câu ${q.q_no}`, qids: [q.id] };
+          seenRel.set(q.audio_ref, t);
+          tracks.push(t);
+        }
+      }
+    }
+  }
+
+  if (mockTimerHandle === null) {
+    mockTimerHandle = window.setInterval(() => {
+      mockElapsedSec += 1;
+      const el = root.querySelector('#ml-clock');
+      if (el) el.textContent = `⏱ ${formatDurationMmSs(mockElapsedSec)}`;
+    }, 1000);
+  }
+
+  const curTrack = tracks[listenTrackIdx];
+  const totalQs = listenSecs.reduce((a, s) => a + s.groups.reduce((b, g) => b + g.questions.length, 0), 0);
+  const doneCount = listenSecs.reduce(
+    (a, s) => a + s.groups.reduce((b, g) => b + g.questions.filter((q) => mockListenPicks[q.id] != null).length, 0),
+    0,
+  );
+
+  root.innerHTML = `
+    <div class="card sticky-mock-bar" style="margin-bottom:14px">
+      <div class="row" style="margin-bottom:8px">
+        <button class="btn sm" id="ml-back">← Bộ đề</button>
+        <b id="ml-clock">⏱ ${formatDurationMmSs(mockElapsedSec)}</b>
+        <span class="badge" id="ml-count">Đã chọn ${doneCount}/${totalQs}</span>
+        <span class="spacer"></span>
+        <button class="btn primary sm" id="ml-submit">Nộp bài</button>
+      </div>
+      <div class="row">
+        <button class="btn sm primary" id="ml-play">${listenPlaying ? '⏸ Tạm dừng' : '▶ Phát nối tiếp thi thật'}</button>
+        <button class="btn sm" id="ml-next-track" ${listenTrackIdx + 1 >= tracks.length ? 'disabled' : ''}>⏭ Track tiếp</button>
+        <span class="muted" id="ml-track-lbl">${curTrack ? `Đang chọn (${listenTrackIdx + 1}/${tracks.length}): ${esc(curTrack.label)}` : 'Không có track audio'}</span>
+      </div>
+    </div>
+
+    ${listenSecs
+      .map((sec) =>
+        sec.groups
+          .map(
+            (grp) => `
+          <div class="card" style="margin-bottom:14px">
+            <h3>問題 ${grp.group_no}: ${esc(grp.kind)} <span class="muted">${esc(grp.kind_native)}</span></h3>
+            <div style="display:grid;gap:10px">
+              ${grp.questions
+                .map((q) => {
+                  const printed = isListeningPrintedOptions(grp.group_no, q.q_no);
+                  const sharedImg = printed ? getSharedOptionImg(q.options) : null;
+                  const isNow = Boolean(curTrack?.qids.includes(q.id));
+                  const picked = mockListenPicks[q.id];
+                  const opts = q.options.length ? q.options : [1, 2, 3, 4].map((n) => ({ text: '', meaning: '', reason: '' }));
+                  return `
+                    <div class="card ${isNow ? 'now-playing-q' : ''}" style="box-shadow:none;background:var(--surface-2)" data-lq="${esc(q.id)}">
+                      <div style="font-weight:700;margin-bottom:6px">Câu ${esc(q.q_no)} ${isNow ? '<span class="badge" style="background:var(--accent-soft);color:var(--accent)">▶ Đang phát</span>' : ''}</div>
+                      ${sharedImg ? `<div class="q-diagram"><img class="exam-img" data-asset-img="${esc(sharedImg)}" alt="Hình câu ${esc(q.q_no)}" /></div>` : ''}
+                      <div class="row" style="gap:8px">
+                        ${opts
+                          .map((op, idx) => {
+                            const no = idx + 1;
+                            const showTxt = printed && op.text && !PLACEHOLDER_OPTION_TEXT.test(op.text);
+                            return `
+                              <button class="btn sm ${picked === no ? 'primary' : ''}" data-lpick="${no}" data-lqid="${esc(q.id)}">
+                                ${no}${showTxt ? `. ${esc(op.text)}` : ''}
+                              </button>`;
+                          })
+                          .join('')}
+                      </div>
+                    </div>`;
+                })
+                .join('')}
+            </div>
+          </div>`,
+          )
+          .join(''),
+      )
+      .join('')}
+  `;
+
+  hydrateMediaAssets(root, packId, bcp47, () => audioSpeed);
+
+  const playTrack = async (idx: number) => {
+    if (idx < 0 || idx >= tracks.length) {
+      listenPlaying = false;
+      showToast('Đã phát hết toàn bộ bài nghe! Hãy kiểm tra phiếu và bấm Nộp bài.');
+      return;
+    }
+    listenTrackIdx = idx;
+    const t = tracks[idx];
+    const lbl = root.querySelector('#ml-track-lbl');
+    if (lbl) lbl.textContent = `Đang phát (${idx + 1}/${tracks.length}): ${t.label}`;
+    root.querySelectorAll<HTMLElement>('[data-lq]').forEach((el) => {
+      el.classList.toggle('now-playing-q', t.qids.includes(el.dataset.lq!));
+    });
+
+    try {
+      const url = await api.loadPackAssetUrl(packId, t.rel);
+      if (!listenAudio) listenAudio = new Audio();
+      listenAudio.src = url;
+      listenAudio.playbackRate = 1.0;
+      listenAudio.onended = () => {
+        if (listenPlaying) void playTrack(idx + 1);
+      };
+      listenPlaying = true;
+      const playBtn = root.querySelector('#ml-play');
+      if (playBtn) playBtn.textContent = '⏸ Tạm dừng';
+      await listenAudio.play();
+    } catch (err) {
+      showToast(`Lỗi phát audio track: ${String(err)}`);
+    }
+  };
+
+  root.querySelector('#ml-back')?.addEventListener('click', () => {
+    cleanupExamTimersAndAudio();
+    viewMode = 'mock_overview';
+    void renderExam(root);
+  });
+  root.querySelector('#ml-play')?.addEventListener('click', () => {
+    if (listenPlaying && listenAudio) {
+      listenPlaying = false;
+      listenAudio.pause();
+      const playBtn = root.querySelector('#ml-play');
+      if (playBtn) playBtn.textContent = '▶ Tiếp tục phát';
+    } else if (listenAudio && listenAudio.src && listenAudio.paused && !listenAudio.ended) {
+      listenPlaying = true;
+      void listenAudio.play();
+      const playBtn = root.querySelector('#ml-play');
+      if (playBtn) playBtn.textContent = '⏸ Tạm dừng';
+    } else {
+      void playTrack(listenTrackIdx);
+    }
+  });
+  root.querySelector('#ml-next-track')?.addEventListener('click', () => {
+    if (listenTrackIdx + 1 < tracks.length) void playTrack(listenTrackIdx + 1);
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('[data-lpick]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const qid = btn.dataset.lqid!;
+      const pick = Number(btn.dataset.lpick);
+      mockListenPicks[qid] = pick;
+      const box = btn.closest('[data-lq]');
+      box?.querySelectorAll<HTMLButtonElement>('[data-lpick]').forEach((b) => {
+        b.classList.toggle('primary', Number(b.dataset.lpick) === pick);
+      });
+      const cnt = listenSecs.reduce(
+        (a, s) => a + s.groups.reduce((b, g) => b + g.questions.filter((q) => mockListenPicks[q.id] != null).length, 0),
+        0,
+      );
+      const badge = root.querySelector('#ml-count');
+      if (badge) badge.textContent = `Đã chọn ${cnt}/${totalQs}`;
+    });
+  });
+
+  root.querySelector('#ml-submit')?.addEventListener('click', async () => {
+    const summary = scoreExamPaper(listenPaper, mockListenPicks);
+    if (summary.blank > 0 && !window.confirm(`Còn ${summary.blank} câu chưa chọn. Vẫn nộp bài?`)) {
+      return;
+    }
+    const elapsed = mockElapsedSec;
+    cleanupExamTimersAndAudio();
+
+    for (const sec of listenSecs) {
+      for (const grp of sec.groups) {
+        for (const q of grp.questions) {
+          const p = mockListenPicks[q.id];
+          if (p != null) {
+            await api.recordAttempt(packId, {
+              examId: listenPaper.id,
+              sectionKey: sec.key,
+              groupNo: grp.group_no,
+              questionId: q.id,
+              selectedIndex: p,
+              isCorrect: p === q.answer_index,
+              elapsedMs: 3000,
+            });
+          }
+        }
+      }
+    }
+
+    await api.saveMockResult(packId, {
+      examId: listenPaper.id,
+      title: `${listenPaper.label} · Nghe hiểu`,
+      mode: 'nghe',
+      totalScore: summary.ok,
+      maxScore: summary.max,
+      passed: (summary.scaled.listen ?? 0) >= 19,
+      sectionScores: { listen: summary.scaled.listen ?? 0 },
+      picks: mockListenPicks,
+      config: drawnGroups.length ? { picks_meta: drawnGroups.map((g) => ({ exam_id: g.exam_id, group_no: g.group_no })) } : {},
+      durationSec: elapsed,
+    });
+
+    reviewPaper = listenPaper;
+    reviewPicks = { ...mockListenPicks };
+    reviewWrongOnly = false;
+    viewMode = 'mock_review';
+    void renderExam(root);
+  });
+}
+
+async function renderMockReviewView(root: HTMLElement, packId: string, bcp47: string): Promise<void> {
+  if (!reviewPaper) {
+    viewMode = 'hub';
+    void renderExam(root);
+    return;
+  }
+  const summary = scoreExamPaper(reviewPaper, reviewPicks);
+
+  root.innerHTML = `
+    <div class="page-header">
+      <div>
+        <button class="btn sm" id="rv-back" style="margin-bottom:4px">← Trang chủ Luyện đề</button>
+        <h1 class="page-title">Kết quả · ${esc(reviewPaper.label)}</h1>
+        <div class="muted">Đúng ${summary.ok}/${summary.max} câu · Bỏ trống ${summary.blank} câu</div>
+      </div>
+      <div class="row">
+        <button class="btn sm ${!reviewWrongOnly ? 'primary' : ''}" id="rv-all">Xem lại tất cả</button>
+        <button class="btn sm ${reviewWrongOnly ? 'primary' : ''}" id="rv-wrong">Chỉ câu sai</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px">
+      <div class="row" style="margin-bottom:10px">
+        ${summary.scaled.lang !== null ? `<span class="badge">言語知識: <b>${summary.scaled.lang}/60</b> (${summary.bands.lang[0]}/${summary.bands.lang[1]})</span>` : ''}
+        ${summary.scaled.read !== null ? `<span class="badge">読解: <b>${summary.scaled.read}/60</b> (${summary.bands.read[0]}/${summary.bands.read[1]})</span>` : ''}
+        ${summary.scaled.listen !== null ? `<span class="badge">聴解: <b>${summary.scaled.listen}/60</b> (${summary.bands.listen[0]}/${summary.bands.listen[1]})</span>` : ''}
+        ${summary.scaled.total !== null ? `<span class="badge ${summary.scaled.passed ? 'known' : 'unknown'}">Tổng ước tính: <b>${summary.scaled.total}/180</b></span>` : ''}
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px">
+        ${summary.byMondai
+          .map(
+            (m) => `
+          <div style="padding:8px;border-radius:8px;background:var(--surface-2)">
+            <div style="font-size:12px"><b>問題 ${m.groupNo}</b> · ${m.ok}/${m.max}</div>
+            <div style="height:6px;background:var(--border);border-radius:99px;margin-top:4px;overflow:hidden">
+              <div style="height:100%;background:var(--accent);width:${m.max ? Math.round((100 * m.ok) / m.max) : 0}%"></div>
+            </div>
+          </div>`,
+          )
+          .join('')}
+      </div>
+    </div>
+
+    ${reviewPaper.sections
+      .map((sec) => {
+        const grpHtml = sec.groups
+          .map((grp) => {
+            const qs = grp.questions.filter((q) => !reviewWrongOnly || reviewPicks[q.id] !== q.answer_index);
+            if (!qs.length) return '';
+            return `
+              <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">
+                <div style="font-weight:700;margin-bottom:8px">問題 ${grp.group_no}: ${esc(grp.kind)}</div>
+                ${renderPassagesAndQuestionsHtml(
+                  qs,
+                  {
+                    examId: reviewPaper!.id,
+                    sectionKey: sec.key,
+                    groupNo: grp.group_no,
+                    examKind: sec.key === 'choukai' ? 'listening' : 'reading_grammar',
+                    revealAnswer: true,
+                    hideUnprintedListeningText: false,
+                    audioSpeed,
+                  },
+                  reviewPicks,
+                  true,
+                )}
+              </div>`;
+          })
+          .join('');
+        if (!grpHtml) return '';
+        return `<div class="card" style="margin-bottom:14px"><h3>${esc(sec.label)}</h3>${grpHtml}</div>`;
+      })
+      .join('')}
+  `;
+
+  hydrateMediaAssets(root, packId, bcp47, () => audioSpeed);
+
+  root.querySelector('#rv-back')?.addEventListener('click', () => {
+    viewMode = 'hub';
+    void renderExam(root);
+  });
+  root.querySelector('#rv-all')?.addEventListener('click', () => {
+    reviewWrongOnly = false;
+    void renderExam(root);
+  });
+  root.querySelector('#rv-wrong')?.addEventListener('click', () => {
+    reviewWrongOnly = true;
+    void renderExam(root);
+  });
+}
+
+async function renderWrongView(root: HTMLElement, packId: string, bcp47: string): Promise<void> {
+  const wrongItems = await api.drawPracticeQuestions(packId, { scope: 'wrong', limit: 300 });
+  const docWrongs = wrongItems.filter((x) => x.exam_kind !== 'listening' && x.question.section_key !== 'choukai');
+  const ngheWrongs = wrongItems.filter((x) => x.exam_kind === 'listening' || x.question.section_key === 'choukai');
+
+  const activeList = wrongTab === 'doc' ? docWrongs : ngheWrongs;
+  const secOptions = Array.from(
+    new Set(activeList.map((x) => (wrongTab === 'nghe' ? `m${x.question.group_no}` : x.question.section_key))),
+  );
+  const filtered = activeList.filter((x) => {
+    if (wrongSecFilter === 'all') return true;
+    const key = wrongTab === 'nghe' ? `m${x.question.group_no}` : x.question.section_key;
+    return key === wrongSecFilter;
+  });
+
+  root.innerHTML = `
+    <div class="page-header">
+      <div>
+        <button class="btn sm" id="wr-back" style="margin-bottom:4px">← Trang chủ Luyện đề</button>
+        <h1 class="page-title">❌ Câu đã sai</h1>
+        <div class="muted">Làm đúng lại 1 lần hoặc bấm ✓ Đã hiểu sẽ tự xóa khỏi danh sách</div>
+      </div>
+      <div class="row">
+        <button class="btn primary" id="wr-retry-all" ${filtered.length === 0 ? 'disabled' : ''}>🎯 Luyện lại ${filtered.length} câu này</button>
+      </div>
+    </div>
+
+    <div class="row" style="margin-bottom:12px">
+      <button class="btn ${wrongTab === 'doc' ? 'primary' : ''}" id="wr-tab-doc">Ngôn ngữ + Đọc hiểu (${docWrongs.length})</button>
+      <button class="btn ${wrongTab === 'nghe' ? 'primary' : ''}" id="wr-tab-nghe">Nghe hiểu (${ngheWrongs.length})</button>
+    </div>
+
+    <div class="row" style="margin-bottom:12px;gap:6px">
+      <button class="btn sm ${wrongSecFilter === 'all' ? 'primary' : ''}" data-wsf="all">Tất cả (${activeList.length})</button>
+      ${secOptions.map((s) => `<button class="btn sm ${wrongSecFilter === s ? 'primary' : ''}" data-wsf="${esc(s)}">${esc(s)}</button>`).join('')}
+    </div>
+
+    <div style="display:grid;gap:10px">
+      ${
+        filtered.length === 0
+          ? `<div class="card muted">Không có câu sai nào ở mục này.</div>`
+          : filtered
+              .map(
+                (it) => `
+              <details class="card">
+                <summary class="row" style="cursor:pointer">
+                  <b>${esc(it.exam_label)} · 問題 ${it.question.group_no} · Câu ${esc(it.question.q_no)}</b>
+                  <span class="spacer"></span>
+                  <span class="badge unknown">Đáp án: ${it.question.answer_index}</span>
+                </summary>
+                <div style="margin-top:10px">
+                  ${renderSingleQuestionHtml(it.question, {
+                    examId: it.exam_id,
+                    sectionKey: it.question.section_key,
+                    groupNo: it.question.group_no,
+                    examKind: it.exam_kind,
+                    picked: it.last_selected,
+                    revealAnswer: true,
+                    hideUnprintedListeningText: false,
+                    audioSpeed,
+                    isWrong: true,
+                    showUnderstoodBtn: true,
+                  })}
+                </div>
+              </details>`,
+              )
+              .join('')
+      }
+    </div>
+  `;
+
+  hydrateMediaAssets(root, packId, bcp47, () => audioSpeed);
+
+  root.querySelector('#wr-back')?.addEventListener('click', () => {
+    viewMode = 'hub';
+    void renderExam(root);
+  });
+  root.querySelector('#wr-tab-doc')?.addEventListener('click', () => {
+    wrongTab = 'doc';
+    wrongSecFilter = 'all';
+    void renderExam(root);
+  });
+  root.querySelector('#wr-tab-nghe')?.addEventListener('click', () => {
+    wrongTab = 'nghe';
+    wrongSecFilter = 'all';
+    void renderExam(root);
+  });
+  root.querySelectorAll<HTMLElement>('[data-wsf]').forEach((b) => {
+    b.addEventListener('click', () => {
+      wrongSecFilter = b.dataset.wsf!;
+      void renderExam(root);
+    });
+  });
+  root.querySelector('#wr-retry-all')?.addEventListener('click', () => {
+    practiceTitle = `Ôn lại câu sai (${wrongTab === 'doc' ? 'Đọc/Ngữ pháp' : 'Nghe'})`;
+    practiceScope = 'wrong';
+    practiceItems = filtered;
+    practiceIdx = 0;
+    practicePicks.clear();
+    practiceUnlockedScript.clear();
+    practiceSession = { done: 0, correct: 0 };
+    viewMode = 'practice';
+    void renderExam(root);
+  });
+  root.querySelectorAll<HTMLElement>('[data-understood-q]').forEach((b) => {
+    b.addEventListener('click', async () => {
+      await api.markQuestionUnderstood(packId, b.dataset.understoodQ!);
+      showToast('Đã bỏ khỏi danh sách câu sai');
+      void renderExam(root);
+    });
+  });
+}
+
+async function renderStarredView(root: HTMLElement, packId: string, bcp47: string): Promise<void> {
+  const starItems = await api.drawPracticeQuestions(packId, { scope: 'starred', limit: 300 });
+  root.innerHTML = `
+    <div class="page-header">
+      <div>
+        <button class="btn sm" id="st-back" style="margin-bottom:4px">← Trang chủ Luyện đề</button>
+        <h1 class="page-title">⭐ Câu đã đánh dấu (${starItems.length})</h1>
+      </div>
+      <button class="btn primary" id="st-practice" ${starItems.length === 0 ? 'disabled' : ''}>🎯 Luyện các câu đã đánh dấu</button>
+    </div>
+    <div style="display:grid;gap:10px">
+      ${
+        starItems.length === 0
+          ? `<div class="card muted">Chưa có câu nào được đánh dấu. Bấm ☆ Đánh dấu khi luyện từng câu để lưu vào đây.</div>`
+          : starItems
+              .map((it) =>
+                renderSingleQuestionHtml(it.question, {
+                  examId: it.exam_id,
+                  sectionKey: it.question.section_key,
+                  groupNo: it.question.group_no,
+                  examKind: it.exam_kind,
+                  picked: it.last_selected,
+                  revealAnswer: true,
+                  hideUnprintedListeningText: false,
+                  audioSpeed,
+                  starred: true,
+                  showStarBtn: true,
+                }),
+              )
+              .join('')
+      }
+    </div>
+  `;
+
+  hydrateMediaAssets(root, packId, bcp47, () => audioSpeed);
+  root.querySelector('#st-back')?.addEventListener('click', () => {
+    viewMode = 'hub';
+    void renderExam(root);
+  });
+  root.querySelector('#st-practice')?.addEventListener('click', () => {
+    practiceTitle = 'Luyện câu đã đánh dấu';
+    practiceScope = 'starred';
+    practiceItems = starItems;
+    practiceIdx = 0;
+    practicePicks.clear();
+    practiceUnlockedScript.clear();
+    practiceSession = { done: 0, correct: 0 };
+    viewMode = 'practice';
+    void renderExam(root);
+  });
+  root.querySelectorAll<HTMLElement>('[data-star-q]').forEach((b) => {
+    b.addEventListener('click', async () => {
+      await api.toggleQuestionStar(packId, {
+        examId: b.dataset.exam!,
+        sectionKey: b.dataset.sec!,
+        groupNo: Number(b.dataset.grp),
+        questionId: b.dataset.starQ!,
+      });
+      void renderExam(root);
+    });
+  });
+}
+
+async function renderBrowseExamView(root: HTMLElement, packId: string, bcp47: string): Promise<void> {
+  if (!browsePaper) {
+    viewMode = 'hub';
+    void renderExam(root);
+    return;
+  }
+  const activeSec = browsePaper.sections.find((s) => s.key === browseSecKey) || browsePaper.sections[0];
+  if (activeSec) browseSecKey = activeSec.key;
+
+  root.innerHTML = `
+    <div class="page-header">
+      <div>
+        <button class="btn sm" id="br-back" style="margin-bottom:4px">← Trang chủ Luyện đề</button>
+        <h1 class="page-title">${esc(browsePaper.label)}</h1>
+      </div>
+      <div class="row">
+        <button class="btn sm primary" id="br-practice">🎯 Luyện từng câu đề này</button>
+        <button class="btn sm" id="br-mock">✍ Thi thử đề này</button>
+      </div>
+    </div>
+
+    <div class="row" style="margin-bottom:12px">
+      ${browsePaper.sections
+        .map(
+          (s) =>
+            `<button class="btn sm ${s.key === browseSecKey ? 'primary' : ''}" data-bsec="${esc(s.key)}">${esc(s.label)} (${esc(s.label_vi)})</button>`,
+        )
+        .join('')}
+    </div>
+
+    ${
+      activeSec
+        ? activeSec.groups
+            .map(
+              (grp) => `
+            <div class="card" style="margin-bottom:14px">
+              <div class="row" style="margin-bottom:6px">
+                <b>問題 ${grp.group_no}: ${esc(grp.kind)}</b>
+                <span class="muted">${esc(grp.kind_native)}</span>
+                ${
+                  grp.intro_audio
+                    ? `<button class="btn sm" data-audio-play="${esc(grp.intro_audio)}" data-audio-target="br-intro-${esc(grp.id)}">🔊 Hướng dẫn</button>
+                       <audio class="exam-audio" id="br-intro-${esc(grp.id)}" controls preload="none" style="display:none;height:32px"></audio>`
+                    : ''
+                }
+              </div>
+              <div class="muted" style="margin-bottom:10px">${esc(grp.instruction)}</div>
+              ${renderPassagesAndQuestionsHtml(
+                grp.questions,
+                {
+                  examId: browsePaper!.id,
+                  sectionKey: activeSec.key,
+                  groupNo: grp.group_no,
+                  examKind: browsePaper!.kind,
+                  revealAnswer: false,
+                  hideUnprintedListeningText: true,
+                  audioSpeed,
+                  allowPickAfterReveal: false,
+                },
+                browsePicks,
+                false,
+              )}
+            </div>`,
+            )
+            .join('')
+        : ''
+    }
+  `;
+
+  // In browse view, reveal individually answered questions cleanly
+  for (const [qid, pick] of Object.entries(browsePicks)) {
+    const q = activeSec?.groups.flatMap((g) => g.questions).find((x) => x.id === qid);
+    const grp = activeSec?.groups.find((g) => g.questions.some((x) => x.id === qid));
+    if (q && grp) {
+      const card = root.querySelector(`#qcard-${CSS.escape(qid)}`);
+      if (card) {
+        card.outerHTML = renderSingleQuestionHtml(q, {
+          examId: browsePaper.id,
+          sectionKey: activeSec!.key,
+          groupNo: grp.group_no,
+          examKind: browsePaper.kind,
+          picked: pick,
+          revealAnswer: true,
+          hideUnprintedListeningText: true,
+          audioSpeed,
+          showRetryBtn: true,
+        });
+      }
+    }
+  }
+
+  hydrateMediaAssets(root, packId, bcp47, () => audioSpeed);
+
+  root.querySelector('#br-back')?.addEventListener('click', () => {
+    viewMode = 'hub';
+    void renderExam(root);
+  });
+  root.querySelectorAll<HTMLElement>('[data-bsec]').forEach((b) => {
+    b.addEventListener('click', () => {
+      browseSecKey = b.dataset.bsec!;
+      void renderExam(root);
+    });
+  });
+  root.querySelector('#br-practice')?.addEventListener('click', () => {
+    void startPractice(root, packId, browsePaper!.label, 'exam', browsePaper!.id);
+  });
+  root.querySelector('#br-mock')?.addEventListener('click', () => {
+    const baseId = browsePaper!.id.replace(/-listen$/, '');
+    void openCombinedExamMock(root, packId, baseId, browsePaper!.label);
+  });
+  root.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const qid = btn.dataset.qid!;
       const pick = Number(btn.dataset.pick);
       const ans = Number(btn.dataset.ans);
       const secKey = btn.dataset.sec!;
       const grpNo = Number(btn.dataset.grp);
-      answers[qid] = pick;
-      if (mode === 'practice') revealed[qid] = true;
+      browsePicks[qid] = pick;
       await api.recordAttempt(packId, {
-        examId: currentPaper!.id,
+        examId: browsePaper!.id,
         sectionKey: secKey,
         groupNo: grpNo,
         questionId: qid,
@@ -328,78 +1602,10 @@ export async function renderExam(root: HTMLElement): Promise<void> {
       void renderExam(root);
     });
   });
-
-  box.querySelectorAll<HTMLButtonElement>('[data-qspeak]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const qid = btn.dataset.qspeak!;
-      const card = btn.closest('[data-q]');
-      const rawText = card?.querySelector('.lang-text')?.textContent || '';
-      if (rawText) speakText(rawText, pack.manifest.tts.bcp47);
-      else showToast(`Không có text audio cho ${qid}`);
+  root.querySelectorAll<HTMLElement>('[data-retry-q]').forEach((b) => {
+    b.addEventListener('click', () => {
+      delete browsePicks[b.dataset.retryQ!];
+      void renderExam(root);
     });
-  });
-
-  const pauseOtherAudios = (active: HTMLAudioElement) => {
-    box.querySelectorAll<HTMLAudioElement>('audio').forEach((a) => {
-      if (a !== active && !a.paused) a.pause();
-    });
-  };
-
-  box.querySelectorAll<HTMLButtonElement>('[data-audio-play]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const rel = btn.dataset.audioPlay!;
-      const targetId = btn.dataset.audioTarget!;
-      const audio = document.getElementById(targetId) as HTMLAudioElement | null;
-      if (!audio) return;
-      try {
-        if (!audio.src) {
-          audio.src = await api.loadPackAssetUrl(packId, rel);
-        }
-        audio.style.display = 'block';
-        audio.playbackRate = audioSpeed;
-        pauseOtherAudios(audio);
-        await audio.play();
-      } catch (err) {
-        showToast(`Không phát được audio: ${String(err)}`);
-      }
-    });
-  });
-
-  box.querySelectorAll<HTMLAudioElement>('audio[data-audio-src]').forEach((audio) => {
-    audio.addEventListener('play', async () => {
-      pauseOtherAudios(audio);
-      if (!audio.src && audio.dataset.audioSrc) {
-        try {
-          audio.src = await api.loadPackAssetUrl(packId, audio.dataset.audioSrc);
-          audio.playbackRate = audioSpeed;
-          await audio.play();
-        } catch (err) {
-          showToast(`Lỗi tải audio: ${String(err)}`);
-        }
-      } else {
-        audio.playbackRate = audioSpeed;
-      }
-    });
-  });
-
-  box.querySelectorAll<HTMLSelectElement>('[data-speed-for]').forEach((sel) => {
-    sel.addEventListener('change', () => {
-      audioSpeed = Number(sel.value) || 1.0;
-      const audio = document.getElementById(sel.dataset.speedFor!) as HTMLAudioElement | null;
-      if (audio) audio.playbackRate = audioSpeed;
-    });
-  });
-
-  box.querySelectorAll<HTMLImageElement>('img[data-asset-img]').forEach((img) => {
-    const rel = img.dataset.assetImg;
-    if (!rel) return;
-    void api
-      .loadPackAssetUrl(packId, rel)
-      .then((url) => {
-        img.src = url;
-      })
-      .catch(() => {
-        img.alt = `Không tải được ảnh: ${rel}`;
-      });
   });
 }

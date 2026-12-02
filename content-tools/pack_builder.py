@@ -82,8 +82,8 @@ def seed_from_json(conn: sqlite3.Connection, seed: dict[str, Any]) -> None:
     for a in seed.get("articles", []):
         conn.execute(
             """INSERT OR REPLACE INTO articles
-            (id, source_pack, level, title, meta, body_text, translation, notes_json, questions_json, audio_ref)
-            VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            (id, source_pack, level, title, meta, body_text, translation, notes_json, questions_json, audio_ref, marked_body)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 a["id"],
                 a.get("source_pack", "sample"),
@@ -95,6 +95,7 @@ def seed_from_json(conn: sqlite3.Connection, seed: dict[str, Any]) -> None:
                 json.dumps(a.get("notes", []), ensure_ascii=False),
                 json.dumps(a.get("questions", []), ensure_ascii=False),
                 a.get("audio_ref", ""),
+                a.get("marked_body", ""),
             ),
         )
 
@@ -156,6 +157,24 @@ def seed_from_json(conn: sqlite3.Connection, seed: dict[str, Any]) -> None:
         conn.execute(
             "INSERT OR REPLACE INTO media_items(id, title, kind, level, url, audio_ref, transcript_json, notes) VALUES (?,?,?,?,?,?,?,?)",
             (m["id"], m["title"], m.get("kind", "youtube"), m.get("level", ""), m.get("url", ""), m.get("audio_ref", ""), json.dumps(m.get("transcript", []), ensure_ascii=False), m.get("notes", "")),
+        )
+
+    for q in seed.get("vocab_quizzes", []):
+        conn.execute(
+            """INSERT INTO vocab_quizzes
+            (vocab_id, kind, prompt, prompt_reading, prompt_meaning, prompt_etymology, options_json, exam_refs_json, sources_json)
+            VALUES (?,?,?,?,?,?,?,?,?)""",
+            (
+                q.get("vocab_id", ""),
+                q.get("kind", "nghia"),
+                q.get("prompt", ""),
+                q.get("prompt_reading", ""),
+                q.get("prompt_meaning", ""),
+                q.get("prompt_etymology", ""),
+                json.dumps(q.get("options", []), ensure_ascii=False),
+                json.dumps(q.get("exam_refs", []), ensure_ascii=False),
+                json.dumps(q.get("sources", []), ensure_ascii=False),
+            ),
         )
 
     conn.commit()

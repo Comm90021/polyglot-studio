@@ -1,4 +1,53 @@
 [
-  { "id": "bbc-world", "name": "BBC News – World", "kind": "rss", "url": "https://feeds.bbci.co.uk/news/world/rss.xml", "topics": ["world"] },
-  { "id": "wiki-en", "name": "Wikipedia English", "kind": "wikipedia", "url": "https://en.wikipedia.org/api/rest_v1/page/random/summary", "topics": ["general"] }
+  {
+    "id": "npr-politics",
+    "name": "NPR – Politics",
+    "kind": "rss",
+    "url": "https://feeds.npr.org/1014/rss.xml",
+    "topics": ["politics"],
+    "description": "National Public Radio analysis and political reporting"
+  },
+  {
+    "id": "pbs-politics",
+    "name": "PBS NewsHour – Politics",
+    "kind": "rss",
+    "url": "https://www.pbs.org/newshour/feeds/rss/politics",
+    "topics": ["politics"],
+    "description": "Long-form journalism and US policy reporting"
+  },
+  {
+    "id": "conversation-us-politics",
+    "name": "The Conversation US – Politics",
+    "kind": "rss",
+    "url": "https://theconversation.com/us/politics/articles.atom",
+    "topics": ["politics"],
+    "description": "Academic commentary written by university researchers"
+  },
+  {
+    "id": "bbc-world",
+    "name": "BBC News – World",
+    "kind": "rss",
+    "url": "https://feeds.bbci.co.uk/news/world/rss.xml",
+    "topics": ["world"],
+    "description": "International reporting from BBC News"
+  },
+  {
+    "id": "wiki-en-tfa",
+    "name": "Wikipedia EN – Featured Article",
+    "kind": "wikipedia_featured",
+    "url": "https://en.wikipedia.org/wiki/",
+    "wiki": "en",
+    "topics": ["history", "culture"],
+    "description": "Today's Featured Article on English Wikipedia"
+  },
+  {
+    "id": "wiki-en-history",
+    "name": "Wikipedia EN – History",
+    "kind": "wikipedia",
+    "url": "https://en.wikipedia.org/w/api.php",
+    "wiki": "en",
+    "query": "articletopic:history",
+    "topics": ["history"],
+    "description": "Random history articles from English Wikipedia"
+  }
 ]

@@ -15,8 +15,8 @@ def import_studio_articles(data_js: Path, conn: sqlite3.Connection) -> int:
     for a in items:
         conn.execute(
             """INSERT OR REPLACE INTO articles
-            (id, source_pack, level, title, meta, body_text, translation, notes_json, questions_json, audio_ref)
-            VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            (id, source_pack, level, title, meta, body_text, translation, notes_json, questions_json, audio_ref, marked_body)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 a["id"],
                 a.get("pack", "studio"),
@@ -28,6 +28,7 @@ def import_studio_articles(data_js: Path, conn: sqlite3.Connection) -> int:
                 json.dumps(a.get("notes", []), ensure_ascii=False),
                 json.dumps(a.get("questions", []), ensure_ascii=False),
                 "",
+                a.get("jp", ""),
             ),
         )
         count += 1

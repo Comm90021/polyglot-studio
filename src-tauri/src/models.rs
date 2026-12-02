@@ -113,6 +113,14 @@ pub struct SourceEntry {
     pub url: String,
     #[serde(default)]
     pub topics: Vec<String>,
+    #[serde(default)]
+    pub wiki: String,
+    #[serde(default)]
+    pub query: String,
+    #[serde(default)]
+    pub ndc: Vec<String>,
+    #[serde(default)]
+    pub description: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -180,6 +188,8 @@ pub struct ArticleItem {
     pub questions: Vec<ArticleQuestion>,
     pub audio_ref: String,
     pub read_done: bool,
+    #[serde(default)]
+    pub marked_body: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -352,4 +362,100 @@ pub struct DashboardSummary {
     pub attempts_total: i32,
     pub attempts_correct: i32,
     pub prediction: Option<PassPrediction>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VocabPage {
+    pub items: Vec<VocabItem>,
+    pub total: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VocabQuizOption {
+    pub label: String,
+    #[serde(default)]
+    pub meta: String,
+    pub is_correct: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VocabQuizItem {
+    pub id: i64,
+    pub vocab_id: String,
+    pub kind: String,
+    pub prompt: String,
+    pub prompt_reading: String,
+    pub prompt_meaning: String,
+    pub prompt_etymology: String,
+    pub options: Vec<VocabQuizOption>,
+    pub exam_refs: Vec<serde_json::Value>,
+    pub sources: Vec<serde_json::Value>,
+    pub mark_status: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExamGroupMeta {
+    pub exam_id: String,
+    pub exam_label: String,
+    pub year: i32,
+    pub month: i32,
+    pub kind: String,
+    pub section_key: String,
+    pub group_no: i32,
+    pub group_kind: String,
+    pub group_kind_native: String,
+    pub question_count: i32,
+    pub done_count: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PracticeQuestionItem {
+    pub exam_id: String,
+    pub exam_label: String,
+    pub exam_kind: String,
+    pub group_kind: String,
+    pub group_kind_native: String,
+    pub instruction: String,
+    pub intro_audio: String,
+    pub question: ExamQuestion,
+    pub is_wrong: bool,
+    pub starred: bool,
+    pub last_selected: Option<i32>,
+    pub attempts_count: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QuestionStatusItem {
+    pub question_id: String,
+    pub exam_id: String,
+    pub section_key: String,
+    pub group_no: i32,
+    pub last_selected: Option<i32>,
+    pub is_correct: bool,
+    pub is_wrong: bool,
+    pub starred: bool,
+    pub attempts_count: i32,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MockResultItem {
+    pub id: i64,
+    pub exam_id: String,
+    pub title: String,
+    pub mode: String,
+    pub total_score: i32,
+    pub max_score: i32,
+    pub passed: bool,
+    pub section_scores: serde_json::Value,
+    pub picks: serde_json::Value,
+    pub config: serde_json::Value,
+    pub duration_sec: i32,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MondaiPick {
+    pub exam_id: String,
+    pub group_no: i32,
 }

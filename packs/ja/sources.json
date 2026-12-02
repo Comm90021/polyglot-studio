@@ -1,8 +1,107 @@
 [
-  { "id": "nhk-seiji", "name": "NHK NEWS WEB – 政治", "kind": "rss", "url": "https://news.web.nhk/n-data/conf/na/rss/cat4.xml", "topics": ["politics"] },
-  { "id": "nhk-kokusai", "name": "NHK NEWS WEB – 国際", "kind": "rss", "url": "https://news.web.nhk/n-data/conf/na/rss/cat6.xml", "topics": ["world"] },
-  { "id": "nippon-ja", "name": "nippon.com – 日本語", "kind": "rss", "url": "https://www.nippon.com/list/feed/rss_ja", "topics": ["society", "culture"] },
-  { "id": "itmedia", "name": "ITmedia NEWS", "kind": "rss", "url": "https://rss.itmedia.co.jp/rss/2.0/news_bursts.xml", "topics": ["tech"] },
-  { "id": "aozora", "name": "青空文庫 (Aozora Bunko)", "kind": "aozora", "url": "https://www.aozora.gr.jp/", "topics": ["literature"] },
-  { "id": "wiki-ja", "name": "Wikipedia 日本語", "kind": "wikipedia", "url": "https://ja.wikipedia.org/api/rest_v1/page/random/summary", "topics": ["general"] }
+  {
+    "id": "nippon-ja",
+    "name": "nippon.com – 日本語",
+    "kind": "rss",
+    "url": "https://www.nippon.com/list/feed/rss_ja",
+    "topics": ["society", "culture"],
+    "description": "Phân tích chuyên sâu về xã hội, văn hoá, chính trị và đời sống Nhật Bản"
+  },
+  {
+    "id": "toyokeizai",
+    "name": "東洋経済オンライン",
+    "kind": "rss",
+    "url": "https://toyokeizai.net/list/feed/rss",
+    "topics": ["business", "society"],
+    "description": "Kinh tế, doanh nghiệp, giáo dục & thời sự chất lượng cao"
+  },
+  {
+    "id": "wired-ja",
+    "name": "WIRED.jp",
+    "kind": "rss",
+    "url": "https://wired.jp/feed/rss",
+    "topics": ["tech", "science"],
+    "description": "Bài viết chuyên sâu về khoa học, công nghệ & tương lai"
+  },
+  {
+    "id": "itmedia",
+    "name": "ITmedia NEWS",
+    "kind": "rss",
+    "url": "https://rss.itmedia.co.jp/rss/2.0/news_bursts.xml",
+    "topics": ["tech"],
+    "description": "Tin tức công nghệ, AI và chuyển đổi số tại Nhật"
+  },
+  {
+    "id": "publickey",
+    "name": "Publickey",
+    "kind": "rss",
+    "url": "https://www.publickey1.jp/atom.xml",
+    "topics": ["tech"],
+    "description": "Phân tích kỹ thuật phần mềm, hạ tầng cloud & AI"
+  },
+  {
+    "id": "gigazine",
+    "name": "GIGAZINE",
+    "kind": "rss",
+    "url": "https://gigazine.net/news/rss_2.0/",
+    "topics": ["tech", "culture"],
+    "description": "Tin nhanh & bài tổng hợp khoa học, văn hoá đại chúng"
+  },
+  {
+    "id": "wiki-ja-tfa",
+    "name": "Wikipedia 日本語 – Bài chọn lọc",
+    "kind": "wikipedia_featured",
+    "url": "https://ja.wikipedia.org/wiki/",
+    "wiki": "ja",
+    "topics": ["culture", "history"],
+    "description": "Bài chọn lọc tiêu chuẩn cao trong ngày trên Wikipedia tiếng Nhật"
+  },
+  {
+    "id": "wiki-ja-history",
+    "name": "Wikipedia 日本語 – Lịch sử",
+    "kind": "wikipedia",
+    "url": "https://ja.wikipedia.org/w/api.php",
+    "wiki": "ja",
+    "query": "articletopic:history",
+    "topics": ["history"],
+    "description": "Bài bách khoa tiếng Nhật chọn ngẫu nhiên về lịch sử"
+  },
+  {
+    "id": "wiki-ja-politics",
+    "name": "Wikipedia 日本語 – Chính trị",
+    "kind": "wikipedia",
+    "url": "https://ja.wikipedia.org/w/api.php",
+    "wiki": "ja",
+    "query": "articletopic:politics-and-government",
+    "topics": ["politics"],
+    "description": "Bài bách khoa tiếng Nhật về chính trị, pháp luật và xã hội"
+  },
+  {
+    "id": "wiki-ja-culture",
+    "name": "Wikipedia 日本語 – Văn hoá & Khoa học",
+    "kind": "wikipedia",
+    "url": "https://ja.wikipedia.org/w/api.php",
+    "wiki": "ja",
+    "query": "articletopic:culture",
+    "topics": ["culture", "science"],
+    "description": "Bài bách khoa tiếng Nhật về văn hoá, nghệ thuật và đời sống"
+  },
+  {
+    "id": "aozora",
+    "name": "青空文庫 (Aozora Bunko)",
+    "kind": "aozora",
+    "url": "https://www.aozora.gr.jp/",
+    "ndc": ["21", "28", "913", "914"],
+    "topics": ["literature", "history"],
+    "description": "Thư viện văn học & tuỳ bút kinh điển Nhật Bản (tác phẩm công cộng)"
+  },
+  {
+    "id": "wikisource-ja",
+    "name": "Wikisource 日本語 – Tác phẩm kinh điển",
+    "kind": "wikisource",
+    "url": "https://ja.wikisource.org/wiki/",
+    "wiki": "ja",
+    "topics": ["literature", "history"],
+    "description": "Văn học cổ điển, tuỳ bút và tư liệu nguyên bản tiếng Nhật"
+  }
 ]

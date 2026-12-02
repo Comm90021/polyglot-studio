@@ -1,15 +1,23 @@
+import { decodeWebBytes } from './article_extract';
 import type {
   ArticleItem,
   DashboardSummary,
   DictEntry,
+  ExamGroupMeta,
   ExamPaper,
   ExamSummary,
   MediaItem,
+  MockResultItem,
+  MondaiPick,
   PackSummary,
+  PracticeQuestionItem,
+  QuestionStatusItem,
   SrsCard,
   TokenSpan,
   VocabBook,
   VocabItem,
+  VocabPage,
+  VocabQuizItem,
 } from './types';
 
 interface TauriInternals {
@@ -135,6 +143,24 @@ function tokenizeFallback(text: string, summary: PackSummary): TokenSpan[] {
   return out;
 }
 
+function normalizeWebPaper(paper: any): ExamPaper {
+  return {
+    ...paper,
+    sections: (paper.sections || []).map((s: any) => ({
+      ...s,
+      groups: (s.groups || []).map((g: any) => ({
+        ...g,
+        questions: (g.questions || []).map((q: any) => ({
+          ...q,
+          group_no: q.group_no ?? g.group_no,
+          section_key: q.section_key ?? s.key,
+          q_no: String(q.q_no ?? q.no ?? ''),
+        })),
+      })),
+    })),
+  };
+}
+
 export const api = {
   isNativeTauri: isTauri,
 
@@ -185,30 +211,100 @@ export const api = {
     packId: string,
     opts: { bookId?: string; search?: string; onlyUnknown?: boolean; limit?: number; offset?: number } = {},
   ): Promise<VocabItem[]> {
+    const page = await api.queryVocabPage(packId, {
+      bookId: opts.bookId,
+      search: opts.search,
+      statusFilter: opts.onlyUnknown ? 'unknown' : 'all',
+      limit: opts.limit ?? 150,
+      offset: opts.offset ?? 0,
+    });
+    return page.items;
+  },
+
+  async queryVocabPage(
+    packId: string,
+    opts: {
+      bookId?: string;
+      search?: string;
+      statusFilter?: 'all' | 'unknown' | 'known' | 'unmarked';
+      onlyExam?: boolean;
+      onlyMultiBook?: boolean;
+      orderBy?: 'default' | 'exam' | 'books' | 'random';
+      limit?: number;
+      offset?: number;
+    } = {},
+  ): Promise<VocabPage> {
     if (isTauri()) {
-      return tauriInvoke<VocabItem[]>('query_vocab', {
+      return tauriInvoke<VocabPage>('query_vocab_page', {
         packId,
         bookId: opts.bookId ?? null,
         search: opts.search ?? null,
-        onlyUnknown: Boolean(opts.onlyUnknown),
-        limit: opts.limit ?? 150,
+        statusFilter: opts.statusFilter ?? 'all',
+        onlyExam: Boolean(opts.onlyExam),
+        onlyMultiBook: Boolean(opts.onlyMultiBook),
+        orderBy: opts.orderBy ?? 'default',
+        limit: opts.limit ?? 100,
         offset: opts.offset ?? 0,
       });
     }
     const { seed } = await loadWebPack(packId);
     const marks = lsGet<Record<string, string>>(`pg_marks_${packId}`, {});
     const q = (opts.search || '').trim().toLowerCase();
-    return (seed.vocab_items || [])
+    const statusMode = opts.statusFilter || 'all';
+    const filtered = (seed.vocab_items || [])
       .map((v: any) => ({ ...v, mark_status: marks[v.id] || 'unmarked' }))
       .filter((v: VocabItem) => {
         if (opts.bookId && opts.bookId !== 'ALL') {
           const hit = (v.sources || []).some((s: any) => Array.isArray(s) && s[0] === opts.bookId);
           if (!hit) return false;
         }
-        if (opts.onlyUnknown && v.mark_status !== 'unknown') return false;
-        if (q && !`${v.word} ${v.reading} ${v.etymology} ${v.meaning}`.toLowerCase().includes(q)) return false;
+        if (statusMode !== 'all' && v.mark_status !== statusMode) return false;
+        if (opts.onlyExam && !(v.exam_refs || []).length) return false;
+        if (opts.onlyMultiBook) {
+          const bc = (v.sources || []).filter((s: any) => Array.isArray(s) && s[0] !== 'DE').length;
+          if (bc < 2) return false;
+        }
+        if (q && !`${v.word} ${v.reading} ${v.etymology} ${v.meaning} ${v.synonyms || ''}`.toLowerCase().includes(q)) return false;
         return true;
       });
+    if (opts.orderBy === 'exam') filtered.sort((a: VocabItem, b: VocabItem) => b.exam_refs.length - a.exam_refs.length);
+    else if (opts.orderBy === 'books') filtered.sort((a: VocabItem, b: VocabItem) => b.sources.length - a.sources.length);
+    else if (opts.orderBy === 'random') filtered.sort(() => Math.random() - 0.5);
+    const off = opts.offset ?? 0;
+    const lim = opts.limit ?? 100;
+    return { items: filtered.slice(off, off + lim), total: filtered.length };
+  },
+
+  async queryVocabQuizzes(
+    packId: string,
+    opts: { kind?: string; sourceFilter?: string; bookId?: string; limit?: number } = {},
+  ): Promise<VocabQuizItem[]> {
+    if (isTauri()) {
+      return tauriInvoke<VocabQuizItem[]>('query_vocab_quizzes', {
+        packId,
+        kind: opts.kind ?? 'mix',
+        sourceFilter: opts.sourceFilter ?? 'priority',
+        bookId: opts.bookId ?? null,
+        limit: opts.limit ?? 40,
+      });
+    }
+    const { seed } = await loadWebPack(packId);
+    const marks = lsGet<Record<string, string>>(`pg_marks_${packId}`, {});
+    const kind = opts.kind || 'mix';
+    const src = opts.sourceFilter || 'priority';
+    let items: VocabQuizItem[] = (seed.vocab_quizzes || []).map((q: any, i: number) => ({
+      id: i + 1,
+      ...q,
+      options: [...(q.options || [])].sort(() => Math.random() - 0.5),
+      mark_status: marks[q.vocab_id] || 'unmarked',
+    }));
+    if (kind !== 'mix' && kind !== 'all') items = items.filter((q) => q.kind === kind);
+    if (src === 'red' || src === 'unknown') items = items.filter((q) => q.mark_status === 'unknown');
+    else if (src === 'exam') items = items.filter((q) => (q.exam_refs || []).length > 0);
+    else if (src === 'books' && opts.bookId && opts.bookId !== 'ALL') {
+      items = items.filter((q) => (q.sources || []).some((s: any) => Array.isArray(s) && s[0] === opts.bookId));
+    }
+    return items.sort(() => Math.random() - 0.5).slice(0, opts.limit ?? 40);
   },
 
   async setVocabMark(packId: string, vocabId: string, status: string): Promise<void> {
@@ -349,7 +445,7 @@ export const api = {
     const { seed } = await loadWebPack(packId);
     const found = (seed.exams || []).find((e: any) => e.id === examId);
     if (!found) throw new Error(`Exam ${examId} not found`);
-    return found;
+    return normalizeWebPaper(found);
   },
 
   async buildRandomExam(packId: string, kind: string): Promise<ExamPaper> {
@@ -357,7 +453,7 @@ export const api = {
     const { seed } = await loadWebPack(packId);
     const list = (seed.exams || []).filter((e: any) => e.kind === kind);
     if (!list.length) throw new Error('No exams available');
-    return { ...list[0], id: `random-${kind}`, label: 'Đề bốc ngẫu nhiên' };
+    return normalizeWebPaper({ ...list[0], id: `random-${kind}`, label: 'Đề bốc ngẫu nhiên' });
   },
 
   async recordAttempt(
@@ -376,6 +472,248 @@ export const api = {
     const attempts = lsGet<Array<{ ok: boolean }>>(`pg_attempts_${packId}`, []);
     attempts.push({ ok: payload.isCorrect });
     lsSet(`pg_attempts_${packId}`, attempts);
+
+    const statuses = lsGet<Record<string, QuestionStatusItem>>(`pg_qstatus_${packId}`, {});
+    const prev = statuses[payload.questionId];
+    statuses[payload.questionId] = {
+      question_id: payload.questionId,
+      exam_id: payload.examId,
+      section_key: payload.sectionKey,
+      group_no: payload.groupNo,
+      last_selected: payload.selectedIndex,
+      is_correct: payload.isCorrect,
+      is_wrong: !payload.isCorrect,
+      starred: prev?.starred || false,
+      attempts_count: (prev?.attempts_count || 0) + 1,
+      updated_at: new Date().toISOString(),
+    };
+    lsSet(`pg_qstatus_${packId}`, statuses);
+  },
+
+  async listExamGroupsMeta(packId: string): Promise<ExamGroupMeta[]> {
+    if (isTauri()) return tauriInvoke<ExamGroupMeta[]>('list_exam_groups_meta', { packId });
+    const { seed } = await loadWebPack(packId);
+    const statuses = lsGet<Record<string, QuestionStatusItem>>(`pg_qstatus_${packId}`, {});
+    const out: ExamGroupMeta[] = [];
+    for (const ex of seed.exams || []) {
+      for (const sec of ex.sections || []) {
+        for (const grp of sec.groups || []) {
+          const qs = grp.questions || [];
+          const done = qs.filter((q: any) => statuses[q.id]?.attempts_count).length;
+          out.push({
+            exam_id: ex.id,
+            exam_label: ex.label,
+            year: ex.year || 2026,
+            month: ex.month || 12,
+            kind: ex.kind || 'reading_grammar',
+            section_key: sec.key,
+            group_no: grp.group_no,
+            group_kind: grp.kind || '',
+            group_kind_native: grp.kind_native || '',
+            question_count: qs.length,
+            done_count: done,
+          });
+        }
+      }
+    }
+    return out;
+  },
+
+  async buildCustomExam(packId: string, title: string, picks: MondaiPick[]): Promise<ExamPaper> {
+    if (isTauri()) return tauriInvoke<ExamPaper>('build_custom_exam', { packId, title, picks });
+    const { seed } = await loadWebPack(packId);
+    const secMap = new Map<string, any>();
+    for (const pick of picks) {
+      const ex = (seed.exams || []).find((e: any) => e.id === pick.exam_id);
+      if (!ex) continue;
+      for (const sec of ex.sections || []) {
+        const grp = (sec.groups || []).find((g: any) => g.group_no === pick.group_no);
+        if (grp) {
+          if (!secMap.has(sec.key)) secMap.set(sec.key, { ...sec, groups: [] });
+          secMap.get(sec.key).groups.push(grp);
+          break;
+        }
+      }
+    }
+    const sections = Array.from(secMap.values());
+    return normalizeWebPaper({
+      id: `custom-${Date.now()}`,
+      level: seed.exams?.[0]?.level || 'N2',
+      label: title || 'Đề bốc ngẫu nhiên',
+      kind: sections.some((s) => s.key === 'choukai') && sections.some((s) => s.key !== 'choukai') ? 'full' : 'reading_grammar',
+      sections,
+    });
+  },
+
+  async drawPracticeQuestions(
+    packId: string,
+    opts: { scope: string; filterValue?: string; search?: string; onlyUnanswered?: boolean; limit?: number },
+  ): Promise<PracticeQuestionItem[]> {
+    if (isTauri()) {
+      return tauriInvoke<PracticeQuestionItem[]>('draw_practice_questions', {
+        packId,
+        scope: opts.scope,
+        filterValue: opts.filterValue ?? null,
+        search: opts.search ?? null,
+        onlyUnanswered: Boolean(opts.onlyUnanswered),
+        limit: opts.limit ?? 100,
+      });
+    }
+    const { seed } = await loadWebPack(packId);
+    const statuses = lsGet<Record<string, QuestionStatusItem>>(`pg_qstatus_${packId}`, {});
+    const searchLower = (opts.search || '').trim().toLowerCase();
+    let out: PracticeQuestionItem[] = [];
+    for (const ex of seed.exams || []) {
+      for (const sec of ex.sections || []) {
+        for (const grp of sec.groups || []) {
+          for (const q of grp.questions || []) {
+            const st = statuses[q.id];
+            if (opts.onlyUnanswered && st?.attempts_count) continue;
+            const okScope =
+              opts.scope === 'wrong'
+                ? Boolean(st?.is_wrong)
+                : opts.scope === 'starred'
+                  ? Boolean(st?.starred)
+                  : opts.scope === 'exam'
+                    ? ex.id === opts.filterValue
+                    : opts.scope === 'nghe'
+                      ? ex.kind === 'listening' || sec.key === 'choukai'
+                      : opts.scope === 'dokkai'
+                        ? sec.key === 'dokkai' || sec.key === 'read'
+                        : opts.scope === 'ngon_ngu'
+                          ? ['moji', 'bunpou', 'lang', 'use_of_english'].includes(sec.key)
+                          : opts.scope === 'section'
+                            ? sec.key === opts.filterValue
+                            : opts.scope === 'mondai' && opts.filterValue
+                              ? `${ex.kind === 'listening' ? 'listening' : 'reading'}:${grp.group_no}` === opts.filterValue
+                              : true;
+            if (!okScope) continue;
+            if (searchLower && !`${q.prompt_html} ${q.prompt_vi} ${q.explanation}`.toLowerCase().includes(searchLower)) continue;
+            out.push({
+              exam_id: ex.id,
+              exam_label: ex.label,
+              exam_kind: ex.kind,
+              group_kind: grp.kind,
+              group_kind_native: grp.kind_native,
+              instruction: grp.instruction,
+              intro_audio: grp.intro_audio || '',
+              question: { ...q, group_no: grp.group_no, section_key: sec.key, q_no: String(q.no ?? q.q_no ?? '1') },
+              is_wrong: Boolean(st?.is_wrong),
+              starred: Boolean(st?.starred),
+              last_selected: st?.last_selected ?? null,
+              attempts_count: st?.attempts_count ?? 0,
+            });
+          }
+        }
+      }
+    }
+    if (!['wrong', 'starred', 'exam'].includes(opts.scope)) out = out.sort(() => Math.random() - 0.5);
+    return out.slice(0, opts.limit ?? 100);
+  },
+
+  async listQuestionStatuses(
+    packId: string,
+    opts: { onlyWrong?: boolean; onlyStarred?: boolean } = {},
+  ): Promise<QuestionStatusItem[]> {
+    if (isTauri()) {
+      return tauriInvoke<QuestionStatusItem[]>('list_question_statuses', {
+        packId,
+        onlyWrong: Boolean(opts.onlyWrong),
+        onlyStarred: Boolean(opts.onlyStarred),
+      });
+    }
+    const statuses = lsGet<Record<string, QuestionStatusItem>>(`pg_qstatus_${packId}`, {});
+    return Object.values(statuses).filter(
+      (s) => (!opts.onlyWrong || s.is_wrong) && (!opts.onlyStarred || s.starred),
+    );
+  },
+
+  async toggleQuestionStar(
+    packId: string,
+    payload: { examId: string; sectionKey: string; groupNo: number; questionId: string },
+  ): Promise<boolean> {
+    if (isTauri()) return tauriInvoke<boolean>('toggle_question_star', { packId, ...payload });
+    const statuses = lsGet<Record<string, QuestionStatusItem>>(`pg_qstatus_${packId}`, {});
+    const prev = statuses[payload.questionId];
+    const nextStar = !(prev?.starred || false);
+    statuses[payload.questionId] = {
+      question_id: payload.questionId,
+      exam_id: payload.examId,
+      section_key: payload.sectionKey,
+      group_no: payload.groupNo,
+      last_selected: prev?.last_selected ?? null,
+      is_correct: prev?.is_correct ?? false,
+      is_wrong: prev?.is_wrong ?? false,
+      starred: nextStar,
+      attempts_count: prev?.attempts_count ?? 0,
+      updated_at: new Date().toISOString(),
+    };
+    lsSet(`pg_qstatus_${packId}`, statuses);
+    return nextStar;
+  },
+
+  async markQuestionUnderstood(packId: string, questionId: string): Promise<void> {
+    if (isTauri()) return tauriInvoke<void>('mark_question_understood', { packId, questionId });
+    const statuses = lsGet<Record<string, QuestionStatusItem>>(`pg_qstatus_${packId}`, {});
+    if (statuses[questionId]) {
+      statuses[questionId].is_wrong = false;
+      lsSet(`pg_qstatus_${packId}`, statuses);
+    }
+  },
+
+  async saveMockResult(
+    packId: string,
+    payload: {
+      examId: string;
+      title: string;
+      mode: string;
+      totalScore: number;
+      maxScore: number;
+      passed: boolean;
+      sectionScores: Record<string, number>;
+      picks: Record<string, number>;
+      config: Record<string, unknown>;
+      durationSec: number;
+    },
+  ): Promise<number> {
+    if (isTauri()) {
+      return tauriInvoke<number>('save_mock_result', {
+        packId,
+        examId: payload.examId,
+        title: payload.title,
+        mode: payload.mode,
+        totalScore: payload.totalScore,
+        maxScore: payload.maxScore,
+        passed: payload.passed,
+        sectionScoresJson: JSON.stringify(payload.sectionScores),
+        picksJson: JSON.stringify(payload.picks),
+        configJson: JSON.stringify(payload.config),
+        durationSec: payload.durationSec,
+      });
+    }
+    const list = lsGet<MockResultItem[]>(`pg_mocks_${packId}`, []);
+    const item: MockResultItem = {
+      id: Date.now(),
+      exam_id: payload.examId,
+      title: payload.title,
+      mode: payload.mode,
+      total_score: payload.totalScore,
+      max_score: payload.maxScore,
+      passed: payload.passed,
+      section_scores: payload.sectionScores,
+      picks: payload.picks,
+      config: payload.config,
+      duration_sec: payload.durationSec,
+      created_at: new Date().toISOString(),
+    };
+    list.unshift(item);
+    lsSet(`pg_mocks_${packId}`, list.slice(0, 40));
+    return item.id;
+  },
+
+  async listMockResults(packId: string, limit = 40): Promise<MockResultItem[]> {
+    if (isTauri()) return tauriInvoke<MockResultItem[]>('list_mock_results', { packId, limit });
+    return lsGet<MockResultItem[]>(`pg_mocks_${packId}`, []).slice(0, limit);
   },
 
   async listMedia(packId: string): Promise<MediaItem[]> {
@@ -421,6 +759,49 @@ export const api = {
     }
     return url;
   },
+
+  async fetchWebBytes(url: string): Promise<Uint8Array> {
+    if (isTauri()) {
+      const buf = await tauriInvoke<ArrayBuffer>('fetch_web_bytes', { url });
+      return new Uint8Array(buf);
+    }
+    const parsed = new URL(url);
+    if (DIRECT_CORS_HOSTS.test(parsed.hostname)) {
+      try {
+        const res = await fetch(url);
+        if (res.ok) return new Uint8Array(await res.arrayBuffer());
+      } catch {
+        // Fallback to local Vite dev proxy below when direct CORS fails
+      }
+    }
+    if (isLocalDevHost()) {
+      const proxyRes = await fetch(`/api/web-proxy?url=${encodeURIComponent(url)}`);
+      if (!proxyRes.ok) {
+        throw new Error(`HTTP ${proxyRes.status} khi tải ${parsed.hostname}`);
+      }
+      return new Uint8Array(await proxyRes.arrayBuffer());
+    }
+    const directRes = await fetch(url);
+    if (!directRes.ok) {
+      throw new Error(`HTTP ${directRes.status} khi tải ${parsed.hostname}`);
+    }
+    return new Uint8Array(await directRes.arrayBuffer());
+  },
+
+  async fetchWebText(url: string, fallbackEncoding = 'utf-8'): Promise<string> {
+    const bytes = await this.fetchWebBytes(url);
+    return decodeWebBytes(bytes, fallbackEncoding);
+  },
+
+  async fetchWebJson<T = any>(url: string): Promise<T> {
+    const text = await this.fetchWebText(url, 'utf-8');
+    return JSON.parse(text) as T;
+  },
 };
+
+const DIRECT_CORS_HOSTS = /\.(?:wikipedia|wikimedia|wikisource)\.org$/;
+const isLocalDevHost = () =>
+  typeof window !== 'undefined' &&
+  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
 const assetUrlCache = new Map<string, string>();

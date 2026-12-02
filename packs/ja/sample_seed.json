@@ -82,6 +82,7 @@
       "title": "Làm việc từ xa và sự gắn kết con người",
       "meta": "[Chủ đề: công việc] | [Dạng: tùy bút]",
       "body_text": "コロナ禍をきっかけに、私の職場でも在宅勤務が定着した。最初はのびのびと仕事ができると喜んでいた。ところが、しばらくすると同僚と雑談する機会がなくなったことがひしひしとこたえてきた。要するに、私が求めているのは場所の自由と人とのつながりの両方なのだ。",
+      "marked_body": "コロナ禍を**きっかけに**[1]、私の職場でも在宅勤務が定着した。最初は**のびのび**[2]と仕事ができると喜んでいた。**ところが**[3]、しばらくすると同僚と雑談する機会がなくなったことが**ひしひし**[4]とこたえてきた。**要するに**[5]、私が求めているのは場所の自由と人とのつながりの両方なのだ。",
       "translation": "Nhân dịp đại dịch, nơi làm việc của tôi cũng quen dần với làm việc tại nhà. Ban đầu tôi vui vì được làm việc thoải mái. Thế nhưng, một thời gian sau, việc mất cơ hội tán gẫu với đồng nghiệp thấm thía dần. Nói tóm lại, điều tôi muốn là cả sự tự do nơi chốn lẫn sự gắn kết với mọi người.",
       "notes": [
         { "stt": "1", "term": "きっかけに", "type": "Ngữ pháp", "meaning": "Nhân dịp, lấy làm cơ hội khởi đầu." },
@@ -175,16 +176,64 @@
   ],
   "media_items": [
     {
-      "id": "ja-yt-sample-1",
-      "title": "NHK News Easy · Thực tập sinh & Làm việc tại Nhật",
-      "kind": "youtube",
+      "id": "01-aozora",
+      "title": "満願 — 太宰治",
+      "kind": "literature",
       "level": "N2",
-      "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      "url": "https://www.aozora.gr.jp/cards/000035/files/1564_14134.html",
       "transcript": [
-        { "start": 0, "end": 4.5, "text": "今日は日本の働き方改革について話します。", "vi": "Hôm nay chúng ta nói về cải cách cách làm việc ở Nhật." },
-        { "start": 4.5, "end": 9.0, "text": "在宅勤務を取り入れる企業が増えています。", "vi": "Các doanh nghiệp áp dụng làm việc tại nhà đang tăng lên." }
+        { "text": "これは、いまから、四年まえの話である。私が伊豆の三島の知り合いのうちの二階で一夏を暮し、ロマネスクという小説を書いていたころの話である。", "source": "Aozora Bunko" },
+        { "text": "お医者の家では、五種類の新聞をとっていたので、私はそれを読ませてもらいにほとんど毎朝、散歩の途中に立ち寄って、三十分か一時間お邪魔した。", "source": "Aozora Bunko" },
+        { "text": "「けさ、おゆるしが出たのよ。」奥さんは、また、囁く。三年、と一口にいっても、――胸が一ぱいになった。年つき経つほど、私には、あの女性の姿が美しく思われる。", "source": "Aozora Bunko" }
       ],
-      "notes": "Video mẫu kiểm tra tính năng phụ đề đồng bộ thời gian & lặp câu."
+      "notes": "Truyện ngắn kinh điển trên 青空文庫 · Tác giả: 太宰治."
+    },
+    {
+      "id": "02-wiki",
+      "title": "茶道 — 文化・社会解説",
+      "kind": "culture",
+      "level": "N2",
+      "url": "https://ja.wikipedia.org/wiki/%E8%8C%B6%E9%81%93",
+      "transcript": [
+        { "text": "茶道（さどう/ちゃどう）は、湯を沸かし、茶を練（ね）るか点（た）てる、あるいは淹れ、茶を振る舞う日本伝統の行為（茶の儀式）。また、それを基本とした様式と芸道。", "source": "Wikipedia 日本語" },
+        { "text": "主客の一体感を旨とし、茶碗に始まる茶道具や茶室の床の間にかける禅語などの掛け物は個々の美術品である以上に全体を構成する要素として一体となり、茶事として進行するその時間自体が総合芸術とされる。", "source": "Wikipedia 日本語" },
+        { "text": "茶道で用いる抹茶は用いる湯の量により濃茶（こいちゃ）と薄茶（うすちゃ）に分かれる。濃茶を作ることを「濃茶を練る（ねる）」、薄茶を作ることを「薄茶を点てる（たてる）」という。", "source": "Wikipedia 日本語" }
+      ],
+      "notes": "Bài đọc ngắn chủ đề Trà đạo Nhật Bản (Chado) · Wikipedia tiếng Nhật (CC BY-SA 4.0)."
+    }
+  ],
+  "vocab_quizzes": [
+    {
+      "vocab_id": "ja-v-001",
+      "kind": "doc",
+      "prompt": "相互",
+      "prompt_reading": "そうご",
+      "prompt_meaning": "tương hỗ, lẫn nhau",
+      "prompt_etymology": "TƯƠNG HỖ",
+      "options": [
+        { "label": "そうご", "meta": "tương hỗ, lẫn nhau", "is_correct": true },
+        { "label": "しょうご", "meta": "Cách đọc nhiễu · chính ngọ", "is_correct": false },
+        { "label": "そうごう", "meta": "Cách đọc nhiễu · tổng hợp (総合)", "is_correct": false },
+        { "label": "しょうごう", "meta": "Cách đọc nhiễu", "is_correct": false }
+      ],
+      "exam_refs": [["n2-2010-07", 1, 1, "a"]],
+      "sources": [["SAMPLE_N2", 1]]
+    },
+    {
+      "vocab_id": "ja-v-004",
+      "kind": "nghia",
+      "prompt": "曖昧",
+      "prompt_reading": "あいまい",
+      "prompt_meaning": "mơ hồ, không rõ ràng",
+      "prompt_etymology": "ÁI MUỘI",
+      "options": [
+        { "label": "mơ hồ, không rõ ràng", "meta": "曖昧 · あいまい · mơ hồ, không rõ ràng", "is_correct": true },
+        { "label": "nghiêm trọng, trầm trọng", "meta": "深刻 · しんこく · nghiêm trọng, trầm trọng", "is_correct": false },
+        { "label": "phát huy (năng lực, thành quả)", "meta": "発揮 · はっき · phát huy", "is_correct": false },
+        { "label": "chuẩn bị, phòng bị", "meta": "備える · そなえる · chuẩn bị", "is_correct": false }
+      ],
+      "exam_refs": [["n2-2010-07", 21, 4, "a"]],
+      "sources": [["SAMPLE_N2", 4]]
     }
   ]
 }

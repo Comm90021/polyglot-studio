@@ -113,5 +113,23 @@
     { "headword": "inevitably", "reading": "/ɪnˈev.ɪ.tə.bli/", "pos": "adverb", "glosses": ["tất yếu, chắc chắn xảy ra"], "freq_rank": 2200 },
     { "headword": "urban", "reading": "/ˈɜː.bən/", "pos": "adjective", "glosses": ["thuộc về đô thị, thành thị"], "freq_rank": 1800 }
   ],
-  "media_items": []
+  "media_items": [],
+  "vocab_quizzes": [
+    {
+      "vocab_id": "en-v-001",
+      "kind": "nghia",
+      "prompt": "inevitably",
+      "prompt_reading": "/ɪnˈev.ɪ.tə.bli/",
+      "prompt_meaning": "tất yếu, không thể tránh khỏi",
+      "prompt_etymology": "in- (not) + evitare (avoid)",
+      "options": [
+        { "label": "tất yếu, không thể tránh khỏi", "meta": "inevitably · tất yếu, không thể tránh khỏi", "is_correct": true },
+        { "label": "tiến hành, thực hiện", "meta": "carry out · tiến hành", "is_correct": false },
+        { "label": "trì hoãn", "meta": "put off · trì hoãn", "is_correct": false },
+        { "label": "từ bỏ", "meta": "give up · từ bỏ", "is_correct": false }
+      ],
+      "exam_refs": [],
+      "sources": [["IELTS_CORE", 1]]
+    }
+  ]
 }

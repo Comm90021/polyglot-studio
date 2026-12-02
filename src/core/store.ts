@@ -31,6 +31,7 @@ export const store = {
   packs: [] as PackSummary[],
   activePackId: localStorage.getItem('pg_active_pack') || 'ja',
   route: 'dashboard' as RouteId,
+  subIntent: '' as string,
   settings: loadSettings(),
 
   get activePack(): PackSummary | undefined {

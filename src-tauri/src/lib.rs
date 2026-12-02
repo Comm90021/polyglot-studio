@@ -142,6 +142,56 @@ fn query_vocab(
 }
 
 #[tauri::command]
+fn query_vocab_page(
+    state: State<AppState>,
+    pack_id: String,
+    book_id: Option<String>,
+    search: Option<String>,
+    status_filter: Option<String>,
+    only_exam: Option<bool>,
+    only_multi_book: Option<bool>,
+    order_by: Option<String>,
+    limit: Option<usize>,
+    offset: Option<usize>,
+) -> Result<VocabPage, String> {
+    let (_, content, progress) = open_pack_dbs(&state, &pack_id)?;
+    db::query_vocab_page(
+        &content,
+        &progress,
+        &pack_id,
+        book_id.as_deref(),
+        search.as_deref(),
+        status_filter.as_deref(),
+        only_exam.unwrap_or(false),
+        only_multi_book.unwrap_or(false),
+        order_by.as_deref(),
+        limit.unwrap_or(100),
+        offset.unwrap_or(0),
+    )
+}
+
+#[tauri::command]
+fn query_vocab_quizzes(
+    state: State<AppState>,
+    pack_id: String,
+    kind: Option<String>,
+    source_filter: Option<String>,
+    book_id: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<VocabQuizItem>, String> {
+    let (_, content, progress) = open_pack_dbs(&state, &pack_id)?;
+    db::query_vocab_quizzes(
+        &content,
+        &progress,
+        &pack_id,
+        kind.as_deref(),
+        source_filter.as_deref(),
+        book_id.as_deref(),
+        limit.unwrap_or(40),
+    )
+}
+
+#[tauri::command]
 fn set_vocab_mark(state: State<AppState>, pack_id: String, vocab_id: String, status: String) -> Result<(), String> {
     let progress = db::open_progress_db(&state.data_dir)?;
     db::set_vocab_mark(&progress, &pack_id, &vocab_id, &status)
@@ -263,7 +313,125 @@ fn record_attempt(
             ],
         )
         .map_err(|e| e.to_string())?;
+    db::upsert_question_status_on_attempt(
+        &progress,
+        &pack_id,
+        &exam_id,
+        &section_key,
+        group_no,
+        &question_id,
+        selected_index,
+        is_correct,
+    )?;
     Ok(())
+}
+
+#[tauri::command]
+fn list_exam_groups_meta(state: State<AppState>, pack_id: String) -> Result<Vec<ExamGroupMeta>, String> {
+    let (_, content, progress) = open_pack_dbs(&state, &pack_id)?;
+    db::list_exam_groups_meta(&content, &progress, &pack_id)
+}
+
+#[tauri::command]
+fn build_custom_exam(state: State<AppState>, pack_id: String, title: String, picks: Vec<MondaiPick>) -> Result<ExamPaper, String> {
+    let (_, content, _) = open_pack_dbs(&state, &pack_id)?;
+    db::build_custom_exam(&content, &title, &picks)
+}
+
+#[tauri::command]
+fn draw_practice_questions(
+    state: State<AppState>,
+    pack_id: String,
+    scope: String,
+    filter_value: Option<String>,
+    search: Option<String>,
+    only_unanswered: Option<bool>,
+    limit: Option<usize>,
+) -> Result<Vec<PracticeQuestionItem>, String> {
+    let (_, content, progress) = open_pack_dbs(&state, &pack_id)?;
+    db::draw_practice_questions(
+        &content,
+        &progress,
+        &pack_id,
+        &scope,
+        filter_value.as_deref(),
+        search.as_deref(),
+        only_unanswered.unwrap_or(false),
+        limit.unwrap_or(100),
+    )
+}
+
+#[tauri::command]
+fn list_question_statuses(
+    state: State<AppState>,
+    pack_id: String,
+    only_wrong: Option<bool>,
+    only_starred: Option<bool>,
+) -> Result<Vec<QuestionStatusItem>, String> {
+    let progress = db::open_progress_db(&state.data_dir)?;
+    db::list_question_statuses(
+        &progress,
+        &pack_id,
+        only_wrong.unwrap_or(false),
+        only_starred.unwrap_or(false),
+    )
+}
+
+#[tauri::command]
+fn toggle_question_star(
+    state: State<AppState>,
+    pack_id: String,
+    exam_id: String,
+    section_key: String,
+    group_no: i32,
+    question_id: String,
+) -> Result<bool, String> {
+    let progress = db::open_progress_db(&state.data_dir)?;
+    db::toggle_question_star(&progress, &pack_id, &exam_id, &section_key, group_no, &question_id)
+}
+
+#[tauri::command]
+fn mark_question_understood(state: State<AppState>, pack_id: String, question_id: String) -> Result<(), String> {
+    let progress = db::open_progress_db(&state.data_dir)?;
+    db::mark_question_understood(&progress, &pack_id, &question_id)
+}
+
+#[tauri::command]
+fn save_mock_result(
+    state: State<AppState>,
+    pack_id: String,
+    exam_id: String,
+    title: String,
+    mode: String,
+    total_score: i32,
+    max_score: i32,
+    passed: bool,
+    section_scores_json: String,
+    picks_json: String,
+    config_json: String,
+    duration_sec: i32,
+) -> Result<i64, String> {
+    let progress = db::open_progress_db(&state.data_dir)?;
+    db::save_mock_result(
+        &progress,
+        &pack_id,
+        &exam_id,
+        &title,
+        &mode,
+        total_score,
+        max_score,
+        passed,
+        &section_scores_json,
+        &picks_json,
+        &config_json,
+        duration_sec,
+    )
+}
+
+#[tauri::command]
+fn list_mock_results(state: State<AppState>, pack_id: String, limit: Option<usize>) -> Result<Vec<MockResultItem>, String> {
+    let progress = db::open_progress_db(&state.data_dir)?;
+    db::list_mock_results(&progress, &pack_id, limit.unwrap_or(40))
 }
 
 #[tauri::command]
@@ -320,6 +488,42 @@ fn read_pack_asset(
     Ok(tauri::ipc::Response::new(bytes))
 }
 
+#[tauri::command]
+async fn fetch_web_bytes(url: String) -> Result<tauri::ipc::Response, String> {
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
+        return Err("URL phải bắt đầu bằng http:// hoặc https://".into());
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(18))
+        .user_agent("Mozilla/5.0 PolyglotStudio/0.2")
+        .build()
+        .map_err(|e| format!("Lỗi khởi tạo HTTP client: {}", e))?;
+    let mut req = client.get(trimmed);
+    if trimmed.contains(".wikipedia.org/")
+        || trimmed.contains(".wikimedia.org/")
+        || trimmed.contains(".wikisource.org/")
+    {
+        req = req.header(
+            "Api-User-Agent",
+            "PolyglotStudio/0.2 (https://github.com/Comm90021/polyglot-studio)",
+        );
+    }
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("Lỗi kết nối URL {}: {}", trimmed, e))?;
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(format!("HTTP {} từ {}", status.as_u16(), trimmed));
+    }
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| format!("Lỗi đọc dữ liệu từ {}: {}", trimmed, e))?;
+    Ok(tauri::ipc::Response::new(bytes.to_vec()))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -349,6 +553,8 @@ pub fn run() {
             get_dashboard,
             get_vocab_books,
             query_vocab,
+            query_vocab_page,
+            query_vocab_quizzes,
             set_vocab_mark,
             add_to_srs,
             get_due_srs,
@@ -360,9 +566,18 @@ pub fn run() {
             list_exams,
             get_exam_paper,
             build_random_exam,
+            list_exam_groups_meta,
+            build_custom_exam,
+            draw_practice_questions,
+            list_question_statuses,
+            toggle_question_star,
+            mark_question_understood,
+            save_mock_result,
+            list_mock_results,
             record_attempt,
             list_media,
             read_pack_asset,
+            fetch_web_bytes,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Polyglot Studio");
