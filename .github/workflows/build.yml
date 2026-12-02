@@ -51,6 +51,18 @@ jobs:
           node-version: '22'
       - uses: dtolnay/rust-toolchain@stable
 
+      - name: Download & stage full language packs for bundling
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download pack-assets-v1 -p "ja-pack-full.tar.gz"
+          tar -xzf ja-pack-full.tar.gz
+          Remove-Item ja-pack-full.tar.gz
+          New-Item -ItemType Directory -Force -Path src-tauri/packs | Out-Null
+          Copy-Item -Recurse -Force packs/ja src-tauri/packs/ja
+          Copy-Item -Recurse -Force packs/en src-tauri/packs/en
+          node -e "const fs=require('fs'),p='src-tauri/tauri.conf.json',c=JSON.parse(fs.readFileSync(p,'utf8'));c.bundle.resources=['packs/**/*'];fs.writeFileSync(p,JSON.stringify(c,null,2));"
+
       - name: Install npm dependencies
         run: npm ci
 
@@ -80,6 +92,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
+
+      - name: Download & stage full language packs for bundling
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download pack-assets-v1 -p "ja-pack-full.tar.gz"
+          tar -xzf ja-pack-full.tar.gz
+          rm -f ja-pack-full.tar.gz
+          mkdir -p src-tauri/packs
+          cp -r packs/ja src-tauri/packs/ja
+          cp -r packs/en src-tauri/packs/en
+          node -e "const fs=require('fs'),p='src-tauri/tauri.conf.json',c=JSON.parse(fs.readFileSync(p,'utf8'));c.bundle.resources=['packs/**/*'];fs.writeFileSync(p,JSON.stringify(c,null,2));"
 
       - name: Setup Android SDK & NDK
         run: |

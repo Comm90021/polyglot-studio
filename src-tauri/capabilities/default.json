@@ -4,6 +4,8 @@
   "description": "Default capability for Polyglot Studio",
   "windows": ["main"],
   "permissions": [
-    "core:default"
+    "core:default",
+    "fs:default",
+    "fs:allow-resource-read-recursive"
   ]
 }

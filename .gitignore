@@ -10,6 +10,7 @@ __pycache__/
 packs/*/content.sqlite
 packs/*/audio/
 packs/*/media/
+src-tauri/packs/
 *.sqlite
 *.db
 .secrets/

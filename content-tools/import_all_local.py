@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import shutil
 from pathlib import Path
 
 from import_n2_exams import import_listening_exam_file, import_reading_exam_file
 from import_n2_vocab import import_n2_vocab
 from import_studio import import_studio_articles, import_studio_dict
-from pack_builder import open_content_db
+from pack_builder import PACKS_DIR, open_content_db
 
 
 def main() -> None:
@@ -43,6 +44,21 @@ def main() -> None:
         print(f"[dict] {d_total} entries")
 
     conn.close()
+
+    audio_src = args.n2_dir / "JLPT N2 - 32 đề web" / "audio"
+    audio_dst = PACKS_DIR / "ja" / "audio"
+    if audio_src.exists():
+        copied = 0
+        for item in audio_src.rglob("*"):
+            if item.is_file() and "mock" not in item.relative_to(audio_src).parts:
+                rel = item.relative_to(audio_src)
+                target = audio_dst / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if not target.exists() or target.stat().st_size != item.stat().st_size:
+                    shutil.copy2(item, target)
+                    copied += 1
+        print(f"[audio] synced {copied} new/updated files -> packs/ja/audio")
+
     print("Done -> packs/ja/content.sqlite")
 
 

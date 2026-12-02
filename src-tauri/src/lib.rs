@@ -6,12 +6,14 @@ pub mod pack_registry;
 pub mod srs;
 
 use models::*;
-use pack_registry::{discover_packs, resolve_packs_root, LoadedPack};
-use rusqlite::params;
+use pack_registry::{discover_packs, extract_bundled_content_dbs, resolve_packs_root, LoadedPack};
+use rusqlite::{params, OpenFlags};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
+use tauri::path::BaseDirectory;
 use tauri::{Manager, State};
+use tauri_plugin_fs::FsExt;
 
 pub struct AppState {
     pub packs_root: PathBuf,
@@ -34,8 +36,11 @@ fn open_pack_dbs(
     let pack = find_pack(state, pack_id)?;
     let cache_dir = state.data_dir.join("pack_cache");
     let content_path = db::ensure_pack_content_db(&pack.dir, &cache_dir)?;
-    let content = rusqlite::Connection::open(&content_path)
-        .map_err(|e| format!("Failed opening pack content db: {}", e))?;
+    let content = rusqlite::Connection::open_with_flags(
+        &content_path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|e| format!("Failed opening pack content db: {}", e))?;
     let progress = db::open_progress_db(&state.data_dir)?;
     Ok((pack, content, progress))
 }
@@ -285,9 +290,40 @@ fn list_media(state: State<AppState>, pack_id: String) -> Result<Vec<MediaItem>,
     Ok(rows.filter_map(Result::ok).collect())
 }
 
+#[tauri::command]
+fn read_pack_asset(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    pack_id: String,
+    rel_path: String,
+) -> Result<tauri::ipc::Response, String> {
+    let clean = rel_path.trim().trim_start_matches('/').replace('\\', "/");
+    if clean.is_empty() || clean.contains("..") || clean.contains('\0') {
+        return Err("Invalid asset path".into());
+    }
+    let pack = find_pack(&state, &pack_id)?;
+    let disk_path = pack.dir.join(&clean);
+    if disk_path.is_file() {
+        let bytes = std::fs::read(&disk_path)
+            .map_err(|e| format!("Failed reading {}: {}", disk_path.display(), e))?;
+        return Ok(tauri::ipc::Response::new(bytes));
+    }
+    let res_rel = format!("packs/{}/{}", pack_id, clean);
+    let res_path = app
+        .path()
+        .resolve(&res_rel, BaseDirectory::Resource)
+        .map_err(|e| format!("Cannot resolve asset {}: {}", res_rel, e))?;
+    let bytes = app
+        .fs()
+        .read(&res_path)
+        .map_err(|e| format!("Failed reading bundled asset {}: {}", res_rel, e))?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_fs::init())
         .setup(|app| {
             let data_dir = app
                 .path()
@@ -295,6 +331,7 @@ pub fn run() {
                 .unwrap_or_else(|_| PathBuf::from(".polyglot_data"));
             let resource_dir = app.path().resource_dir().ok();
             let packs_root = resolve_packs_root(resource_dir.as_deref(), &data_dir);
+            extract_bundled_content_dbs(app.handle(), &packs_root, &data_dir);
             let discovered = discover_packs(&packs_root).unwrap_or_default();
             let mut map = HashMap::new();
             for p in discovered {
@@ -325,6 +362,7 @@ pub fn run() {
             build_random_exam,
             record_attempt,
             list_media,
+            read_pack_asset,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Polyglot Studio");

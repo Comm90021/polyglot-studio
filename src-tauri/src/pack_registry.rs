@@ -1,6 +1,9 @@
 use crate::models::{ExamBlueprint, HighlightRules, PackManifest, PackSummary, SourceEntry};
 use std::fs;
 use std::path::{Path, PathBuf};
+use tauri::path::BaseDirectory;
+use tauri::Manager;
+use tauri_plugin_fs::FsExt;
 
 #[derive(Debug, Clone)]
 pub struct LoadedPack {
@@ -47,27 +50,27 @@ pub fn ensure_builtin_packs_seeded(target_packs_dir: &Path) {
 
 pub fn resolve_packs_root(resource_dir: Option<&Path>, app_data_dir: &Path) -> PathBuf {
     let cwd_packs = PathBuf::from("packs");
-    if cwd_packs.is_dir() {
+    if cwd_packs.join("ja").join("manifest.json").is_file() {
         return cwd_packs;
     }
     let parent_packs = PathBuf::from("../packs");
-    if parent_packs.is_dir() {
+    if parent_packs.join("ja").join("manifest.json").is_file() {
         return parent_packs;
     }
     if let Some(res) = resource_dir {
         let res_packs = res.join("packs");
-        if res_packs.is_dir() {
+        if res_packs.join("ja").join("manifest.json").is_file() {
             return res_packs;
         }
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             let bundled = dir.join("packs");
-            if bundled.is_dir() {
+            if bundled.join("ja").join("manifest.json").is_file() {
                 return bundled;
             }
             let res_bundled = dir.join("resources").join("packs");
-            if res_bundled.is_dir() {
+            if res_bundled.join("ja").join("manifest.json").is_file() {
                 return res_bundled;
             }
         }
@@ -75,6 +78,39 @@ pub fn resolve_packs_root(resource_dir: Option<&Path>, app_data_dir: &Path) -> P
     let writable_packs = app_data_dir.join("packs");
     ensure_builtin_packs_seeded(&writable_packs);
     writable_packs
+}
+
+/// On Android (or any bundle where `content.sqlite` is packed inside `BaseDirectory::Resource`
+/// rather than a directly readable folder), extract `packs/<id>/content.sqlite` into the writable
+/// `packs_root` so `rusqlite` can open it as a real OS file.
+pub fn extract_bundled_content_dbs(app: &tauri::AppHandle, packs_root: &Path, data_dir: &Path) {
+    let stamp = env!("CARGO_PKG_VERSION");
+    let is_writable_root = packs_root.starts_with(data_dir);
+    for id in ["ja", "en"] {
+        let pack_dir = packs_root.join(id);
+        let target_db = pack_dir.join("content.sqlite");
+        if target_db.is_file() && !is_writable_root {
+            continue;
+        }
+        let stamp_file = pack_dir.join("content.version");
+        let already_current = target_db.is_file()
+            && fs::read_to_string(&stamp_file)
+                .map(|s| s.trim() == stamp)
+                .unwrap_or(false);
+        if already_current {
+            continue;
+        }
+        let rel = format!("packs/{}/content.sqlite", id);
+        if let Ok(res_path) = app.path().resolve(&rel, BaseDirectory::Resource) {
+            if let Ok(bytes) = app.fs().read(&res_path) {
+                if !bytes.is_empty() && fs::create_dir_all(&pack_dir).is_ok() {
+                    if fs::write(&target_db, &bytes).is_ok() {
+                        let _ = fs::write(&stamp_file, stamp);
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn read_json_or_default<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {

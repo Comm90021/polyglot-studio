@@ -5,6 +5,8 @@ import type { ExamPaper, ExamSummary } from '../core/types';
 
 let currentPaper: ExamPaper | null = null;
 let mode: 'practice' | 'timed' = 'practice';
+let kindFilter: 'ALL' | 'reading_grammar' | 'listening' = 'ALL';
+let audioSpeed = 1.0;
 let answers: Record<string, number> = {};
 let revealed: Record<string, boolean> = {};
 let timerSec = 0;
@@ -27,19 +29,26 @@ export async function renderExam(root: HTMLElement): Promise<void> {
   const pack = store.activePack;
   if (!pack) return;
   const packId = pack.manifest.id;
-  const exams: ExamSummary[] = await api.listExams(packId);
+  const exams: ExamSummary[] = await api.listExams(packId, kindFilter === 'ALL' ? undefined : kindFilter);
 
-  if (!currentPaper && exams.length > 0) {
+  if ((!currentPaper || !exams.some((e) => e.id === currentPaper!.id)) && exams.length > 0) {
     currentPaper = await api.getExamPaper(packId, exams[0].id);
+  } else if (exams.length === 0) {
+    currentPaper = null;
   }
 
   root.innerHTML = `
     <div class="page-header">
       <div>
         <h1 class="page-title">Luyện đề & Thi thử · ${esc(pack.manifest.name)}</h1>
-        <div class="muted">Luyện từng dạng (Mondai / Part) · Bốc đề ngẫu nhiên · Nghe hiểu kèm Script & Bẫy</div>
+        <div class="muted">Luyện từng dạng (Mondai / Part) · Bốc đề ngẫu nhiên · Nghe hiểu kèm Audio, Hình & Script</div>
       </div>
       <div class="row">
+        <select class="select" id="ex-kind">
+          <option value="ALL" ${kindFilter === 'ALL' ? 'selected' : ''}>Tất cả dạng đề</option>
+          <option value="reading_grammar" ${kindFilter === 'reading_grammar' ? 'selected' : ''}>Từ vựng · Ngữ pháp · Đọc hiểu</option>
+          <option value="listening" ${kindFilter === 'listening' ? 'selected' : ''}>Nghe hiểu (Choukai)</option>
+        </select>
         <select class="select" id="ex-select">
           ${exams.map((e) => `<option value="${esc(e.id)}" ${currentPaper?.id === e.id ? 'selected' : ''}>${esc(e.label)} (${e.question_count} câu)</option>`).join('')}
         </select>
@@ -52,6 +61,15 @@ export async function renderExam(root: HTMLElement): Promise<void> {
 
     <div id="exam-paper-box"></div>
   `;
+
+  root.querySelector<HTMLSelectElement>('#ex-kind')?.addEventListener('change', (e) => {
+    stopTimer();
+    kindFilter = (e.target as HTMLSelectElement).value as 'ALL' | 'reading_grammar' | 'listening';
+    currentPaper = null;
+    answers = {};
+    revealed = {};
+    void renderExam(root);
+  });
 
   root.querySelector<HTMLSelectElement>('#ex-select')?.addEventListener('change', async (e) => {
     stopTimer();
@@ -134,19 +152,48 @@ export async function renderExam(root: HTMLElement): Promise<void> {
           .map(
             (grp) => `
           <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
-            <div style="font-weight:700">Phần ${grp.group_no}: ${esc(grp.kind)} <span class="muted">${esc(grp.kind_native)}</span></div>
+            <div class="row" style="margin-bottom:4px">
+              <div style="font-weight:700">Phần ${grp.group_no}: ${esc(grp.kind)} <span class="muted">${esc(grp.kind_native)}</span></div>
+              ${
+                grp.intro_audio
+                  ? `<button class="btn sm" data-audio-play="${esc(grp.intro_audio)}" data-audio-target="intro-${esc(grp.id)}">🔊 Nghe hướng dẫn phần ${grp.group_no}</button>
+                     <audio class="exam-audio" id="intro-${esc(grp.id)}" controls preload="none" style="display:none;height:32px"></audio>`
+                  : ''
+              }
+            </div>
             <div class="muted" style="margin-bottom:10px">${esc(grp.instruction)}</div>
             ${grp.questions
               .map((q) => {
                 const picked = answers[q.id];
                 const isShown = mode === 'practice' ? Boolean(picked) : Boolean(revealed[q.id]);
+                const uniqueImgs = Array.from(new Set(q.options.map((o) => o.img).filter((x): x is string => Boolean(x))));
+                const sharedImg = uniqueImgs.length === 1 ? uniqueImgs[0] : null;
                 return `
                   <div class="card" style="margin-bottom:12px;box-shadow:none;background:var(--surface-2)" data-q="${esc(q.id)}">
                     <div class="row" style="margin-bottom:8px">
                       <b>Câu ${esc(q.q_no)}</b>
-                      <button class="btn sm" data-qspeak="${esc(q.id)}">🔊 Nghe câu</button>
+                      ${
+                        q.audio_ref
+                          ? `<button class="btn sm primary" data-audio-play="${esc(q.audio_ref)}" data-audio-target="qaudio-${esc(q.id)}">▶ Nghe câu</button>
+                             <select class="select" data-speed-for="qaudio-${esc(q.id)}" style="padding:3px 6px;font-size:12px">
+                               <option value="0.75" ${audioSpeed === 0.75 ? 'selected' : ''}>0.75x</option>
+                               <option value="1" ${audioSpeed === 1 ? 'selected' : ''}>1.0x</option>
+                               <option value="1.25" ${audioSpeed === 1.25 ? 'selected' : ''}>1.25x</option>
+                             </select>`
+                          : `<button class="btn sm" data-qspeak="${esc(q.id)}">🔊 Đọc câu</button>`
+                      }
                     </div>
+                    ${
+                      q.audio_ref
+                        ? `<div class="exam-audio-bar"><audio class="exam-audio" id="qaudio-${esc(q.id)}" controls preload="none" style="display:none" data-audio-src="${esc(q.audio_ref)}"></audio></div>`
+                        : ''
+                    }
                     <div class="lang-text" style="margin-bottom:8px">${q.prompt_html}</div>
+                    ${
+                      sharedImg
+                        ? `<div class="q-diagram"><img class="exam-img" data-asset-img="${esc(sharedImg)}" alt="Hình câu ${esc(q.q_no)}" /></div>`
+                        : ''
+                    }
                     ${
                       q.options
                         .map((op, idx) => {
@@ -161,6 +208,7 @@ export async function renderExam(root: HTMLElement): Promise<void> {
                           return `
                             <button class="${cls}" data-pick="${optNo}" data-qid="${esc(q.id)}" data-sec="${esc(sec.key)}" data-grp="${grp.group_no}" data-ans="${q.answer_index}">
                               <b>${optNo}.</b> ${esc(op.text)}
+                              ${!sharedImg && op.img ? `<div style="margin-top:6px"><img class="exam-img" data-asset-img="${esc(op.img)}" alt="Đáp án ${optNo}" /></div>` : ''}
                               ${isShown && op.meaning ? `<div class="muted" style="margin-top:3px">→ ${esc(op.meaning)}${op.reason ? ` — ${esc(op.reason)}` : ''}</div>` : ''}
                             </button>`;
                         })
@@ -236,5 +284,69 @@ export async function renderExam(root: HTMLElement): Promise<void> {
       if (rawText) speakText(rawText, pack.manifest.tts.bcp47);
       else showToast(`Không có text audio cho ${qid}`);
     });
+  });
+
+  const pauseOtherAudios = (active: HTMLAudioElement) => {
+    box.querySelectorAll<HTMLAudioElement>('audio').forEach((a) => {
+      if (a !== active && !a.paused) a.pause();
+    });
+  };
+
+  box.querySelectorAll<HTMLButtonElement>('[data-audio-play]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const rel = btn.dataset.audioPlay!;
+      const targetId = btn.dataset.audioTarget!;
+      const audio = document.getElementById(targetId) as HTMLAudioElement | null;
+      if (!audio) return;
+      try {
+        if (!audio.src) {
+          audio.src = await api.loadPackAssetUrl(packId, rel);
+        }
+        audio.style.display = 'block';
+        audio.playbackRate = audioSpeed;
+        pauseOtherAudios(audio);
+        await audio.play();
+      } catch (err) {
+        showToast(`Không phát được audio: ${String(err)}`);
+      }
+    });
+  });
+
+  box.querySelectorAll<HTMLAudioElement>('audio[data-audio-src]').forEach((audio) => {
+    audio.addEventListener('play', async () => {
+      pauseOtherAudios(audio);
+      if (!audio.src && audio.dataset.audioSrc) {
+        try {
+          audio.src = await api.loadPackAssetUrl(packId, audio.dataset.audioSrc);
+          audio.playbackRate = audioSpeed;
+          await audio.play();
+        } catch (err) {
+          showToast(`Lỗi tải audio: ${String(err)}`);
+        }
+      } else {
+        audio.playbackRate = audioSpeed;
+      }
+    });
+  });
+
+  box.querySelectorAll<HTMLSelectElement>('[data-speed-for]').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      audioSpeed = Number(sel.value) || 1.0;
+      const audio = document.getElementById(sel.dataset.speedFor!) as HTMLAudioElement | null;
+      if (audio) audio.playbackRate = audioSpeed;
+    });
+  });
+
+  box.querySelectorAll<HTMLImageElement>('img[data-asset-img]').forEach((img) => {
+    const rel = img.dataset.assetImg;
+    if (!rel) return;
+    void api
+      .loadPackAssetUrl(packId, rel)
+      .then((url) => {
+        img.src = url;
+      })
+      .catch(() => {
+        img.alt = `Không tải được ảnh: ${rel}`;
+      });
   });
 }

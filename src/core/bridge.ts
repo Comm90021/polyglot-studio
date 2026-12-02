@@ -383,4 +383,44 @@ export const api = {
     const { seed } = await loadWebPack(packId);
     return seed.media_items || [];
   },
+
+  async loadPackAssetUrl(packId: string, relPath: string): Promise<string> {
+    const clean = relPath.trim().replace(/^\/+/, '').replace(/\\/g, '/');
+    if (!clean) throw new Error('Empty asset path');
+    if (!isTauri()) return `/packs/${packId}/${clean}`;
+
+    const cacheKey = `${packId}:${clean}`;
+    const existing = assetUrlCache.get(cacheKey);
+    if (existing) {
+      assetUrlCache.delete(cacheKey);
+      assetUrlCache.set(cacheKey, existing);
+      return existing;
+    }
+
+    const buf = await tauriInvoke<ArrayBuffer>('read_pack_asset', { packId, relPath: clean });
+    const ext = clean.split('.').pop()?.toLowerCase() || '';
+    const mimeMap: Record<string, string> = {
+      mp3: 'audio/mpeg',
+      wav: 'audio/wav',
+      ogg: 'audio/ogg',
+      m4a: 'audio/mp4',
+      png: 'image/png',
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+      webp: 'image/webp',
+    };
+    const url = URL.createObjectURL(new Blob([buf], { type: mimeMap[ext] || 'application/octet-stream' }));
+    assetUrlCache.set(cacheKey, url);
+    if (assetUrlCache.size > 80) {
+      const oldestKey = assetUrlCache.keys().next().value;
+      if (oldestKey) {
+        const oldUrl = assetUrlCache.get(oldestKey);
+        if (oldUrl) URL.revokeObjectURL(oldUrl);
+        assetUrlCache.delete(oldestKey);
+      }
+    }
+    return url;
+  },
 };
+
+const assetUrlCache = new Map<string, string>();
