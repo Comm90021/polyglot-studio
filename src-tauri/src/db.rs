@@ -179,8 +179,8 @@ fn seed_into_conn(conn: &Connection, seed: &Value) -> Result<(), String> {
                             if let Some(qs) = grp.get("questions").and_then(|v| v.as_array()) {
                                 for q in qs {
                                     conn.execute(
-                                        "INSERT OR REPLACE INTO exam_questions(id, group_id, exam_id, q_no, prompt_html, prompt_vi, options_json, answer_index, explanation, grammar_note, audio_ref, duration_sec, answer_gap_sec, script_json, traps_vi, vocab_json)
-                                         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",
+                                        "INSERT OR REPLACE INTO exam_questions(id, group_id, exam_id, q_no, prompt_html, prompt_vi, options_json, answer_index, explanation, grammar_note, audio_ref, duration_sec, answer_gap_sec, script_json, traps_vi, vocab_json, passage_id, passage_html, passage_vi, cue_text)
+                                         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)",
                                         params![
                                             q["id"].as_str().unwrap_or(""),
                                             gid,
@@ -197,7 +197,11 @@ fn seed_into_conn(conn: &Connection, seed: &Value) -> Result<(), String> {
                                             q["answer_gap_sec"].as_f64().unwrap_or(0.0),
                                             q.get("script").unwrap_or(&Value::Array(vec![])).to_string(),
                                             q["traps_vi"].as_str().unwrap_or(""),
-                                            q.get("vocab").unwrap_or(&Value::Array(vec![])).to_string()
+                                            q.get("vocab").unwrap_or(&Value::Array(vec![])).to_string(),
+                                            q["passage_id"].as_str().unwrap_or(""),
+                                            q["passage_html"].as_str().unwrap_or(""),
+                                            q["passage_vi"].as_str().unwrap_or(""),
+                                            q["cue_text"].as_str().unwrap_or("")
                                         ],
                                     )
                                     .map_err(|e| e.to_string())?;
@@ -648,7 +652,7 @@ pub fn get_exam_paper(content: &Connection, exam_id: &str) -> Result<ExamPaper, 
         for (gid, gno, gkind, gnative, instr, intro_audio) in grp_rows {
             let mut q_stmt = content
                 .prepare(
-                    "SELECT id, q_no, prompt_html, prompt_vi, options_json, answer_index, explanation, grammar_note, audio_ref, duration_sec, answer_gap_sec, script_json, traps_vi
+                    "SELECT id, q_no, prompt_html, prompt_vi, options_json, answer_index, explanation, grammar_note, audio_ref, duration_sec, answer_gap_sec, script_json, traps_vi, passage_id, passage_html, passage_vi, cue_text
                      FROM exam_questions WHERE group_id = ?1 ORDER BY CAST(q_no AS INTEGER), q_no",
                 )
                 .map_err(|e| e.to_string())?;
@@ -672,6 +676,10 @@ pub fn get_exam_paper(content: &Connection, exam_id: &str) -> Result<ExamPaper, 
                         answer_gap_sec: r.get(10)?,
                         script: serde_json::from_str(&script_s).unwrap_or_default(),
                         traps_vi: r.get(12)?,
+                        passage_id: r.get(13).unwrap_or_default(),
+                        passage_html: r.get(14).unwrap_or_default(),
+                        passage_vi: r.get(15).unwrap_or_default(),
+                        cue_text: r.get(16).unwrap_or_default(),
                     })
                 })
                 .map_err(|e| e.to_string())?

@@ -25,6 +25,130 @@ function fmtTime(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+function renderQuestionCard(
+  q: ExamPaper['sections'][number]['groups'][number]['questions'][number],
+  secKey: string,
+  grpNo: number,
+): string {
+  const picked = answers[q.id];
+  const isShown = mode === 'practice' ? Boolean(picked) : Boolean(revealed[q.id]);
+  const uniqueImgs = Array.from(new Set(q.options.map((o) => o.img).filter((x): x is string => Boolean(x))));
+  const sharedImg = uniqueImgs.length === 1 ? uniqueImgs[0] : null;
+  return `
+    <div class="card" style="margin-bottom:12px;box-shadow:none;background:var(--surface-2)" data-q="${esc(q.id)}">
+      <div class="row" style="margin-bottom:8px">
+        <b>Câu ${esc(q.q_no)}</b>
+        ${
+          q.audio_ref
+            ? `<button class="btn sm primary" data-audio-play="${esc(q.audio_ref)}" data-audio-target="qaudio-${esc(q.id)}">▶ Nghe câu</button>
+               <select class="select" data-speed-for="qaudio-${esc(q.id)}" style="padding:3px 6px;font-size:12px">
+                 <option value="0.75" ${audioSpeed === 0.75 ? 'selected' : ''}>0.75x</option>
+                 <option value="1" ${audioSpeed === 1 ? 'selected' : ''}>1.0x</option>
+                 <option value="1.25" ${audioSpeed === 1.25 ? 'selected' : ''}>1.25x</option>
+               </select>`
+            : `<button class="btn sm" data-qspeak="${esc(q.id)}">🔊 Đọc câu</button>`
+        }
+      </div>
+      ${
+        q.audio_ref
+          ? `<div class="exam-audio-bar"><audio class="exam-audio" id="qaudio-${esc(q.id)}" controls preload="none" style="display:none" data-audio-src="${esc(q.audio_ref)}"></audio></div>`
+          : ''
+      }
+      <div class="lang-text" style="margin-bottom:8px">${q.prompt_html}</div>
+      ${
+        sharedImg
+          ? `<div class="q-diagram"><img class="exam-img" data-asset-img="${esc(sharedImg)}" alt="Hình câu ${esc(q.q_no)}" /></div>`
+          : ''
+      }
+      ${
+        q.options
+          .map((op, idx) => {
+            const optNo = idx + 1;
+            let cls = 'option-btn';
+            if (isShown) {
+              if (optNo === q.answer_index) cls += ' correct';
+              else if (picked === optNo) cls += ' wrong';
+            } else if (picked === optNo) {
+              cls += ' selected';
+            }
+            return `
+              <button class="${cls}" data-pick="${optNo}" data-qid="${esc(q.id)}" data-sec="${esc(secKey)}" data-grp="${grpNo}" data-ans="${q.answer_index}">
+                <b>${optNo}.</b> ${esc(op.text)}
+                ${!sharedImg && op.img ? `<div style="margin-top:6px"><img class="exam-img" data-asset-img="${esc(op.img)}" alt="Đáp án ${optNo}" /></div>` : ''}
+                ${isShown && op.meaning ? `<div class="muted" style="margin-top:3px">→ ${esc(op.meaning)}${op.reason ? ` — ${esc(op.reason)}` : ''}</div>` : ''}
+              </button>`;
+          })
+          .join('')
+      }
+      ${
+        isShown
+          ? `<div style="margin-top:8px;font-size:13px">
+              ${q.prompt_vi ? `<div><b>Dịch:</b> ${esc(q.prompt_vi)}</div>` : ''}
+              ${q.cue_text ? `<div><b>Câu dẫn trong bài:</b> <span class="lang-text" style="font-size:14px">${esc(q.cue_text)}</span></div>` : ''}
+              ${q.grammar_note ? `<div><b>Ghi chú:</b> ${esc(q.grammar_note)}</div>` : ''}
+              ${q.explanation ? `<div class="muted">${esc(q.explanation)}</div>` : ''}
+              ${q.traps_vi ? `<div class="muted" style="margin-top:4px"><b>Bẫy thường gặp:</b> ${esc(q.traps_vi)}</div>` : ''}
+              ${
+                q.script?.length
+                  ? `<details style="margin-top:6px"><summary>Script hội thoại</summary>${q.script
+                      .map((ln) => `<div><b>${esc(ln.sp)}:</b> ${esc(ln.text)} <span class="muted">(${esc(ln.vi)})</span></div>`)
+                      .join('')}</details>`
+                  : ''
+              }
+            </div>`
+          : ''
+      }
+    </div>`;
+}
+
+function renderGroupQuestions(
+  questions: ExamPaper['sections'][number]['groups'][number]['questions'],
+  secKey: string,
+  grpNo: number,
+): string {
+  const blocks: Array<{
+    passageId: string;
+    passageHtml: string;
+    passageVi: string;
+    qs: typeof questions;
+  }> = [];
+
+  for (const q of questions) {
+    const pid = q.passage_id || '';
+    const last = blocks[blocks.length - 1];
+    if (pid && last && last.passageId === pid) {
+      last.qs.push(q);
+    } else {
+      blocks.push({
+        passageId: pid,
+        passageHtml: q.passage_html || '',
+        passageVi: q.passage_vi || '',
+        qs: [q],
+      });
+    }
+  }
+
+  return blocks
+    .map((b) => {
+      const cardsHtml = b.qs.map((q) => renderQuestionCard(q, secKey, grpNo)).join('');
+      if (!b.passageHtml) return cardsHtml;
+      return `
+        <div class="passage-block">
+          <details class="card exam-passage" open>
+            <summary style="font-weight:700;cursor:pointer">📄 Bài đọc</summary>
+            <div class="lang-text passage-body">${b.passageHtml}</div>
+            ${
+              b.passageVi
+                ? `<details style="margin-top:10px"><summary class="muted" style="cursor:pointer">Bản dịch bài đọc</summary><div class="muted" style="white-space:pre-line;margin-top:6px;line-height:1.6">${esc(b.passageVi)}</div></details>`
+                : ''
+            }
+          </details>
+          ${cardsHtml}
+        </div>`;
+    })
+    .join('');
+}
+
 export async function renderExam(root: HTMLElement): Promise<void> {
   const pack = store.activePack;
   if (!pack) return;
@@ -162,78 +286,7 @@ export async function renderExam(root: HTMLElement): Promise<void> {
               }
             </div>
             <div class="muted" style="margin-bottom:10px">${esc(grp.instruction)}</div>
-            ${grp.questions
-              .map((q) => {
-                const picked = answers[q.id];
-                const isShown = mode === 'practice' ? Boolean(picked) : Boolean(revealed[q.id]);
-                const uniqueImgs = Array.from(new Set(q.options.map((o) => o.img).filter((x): x is string => Boolean(x))));
-                const sharedImg = uniqueImgs.length === 1 ? uniqueImgs[0] : null;
-                return `
-                  <div class="card" style="margin-bottom:12px;box-shadow:none;background:var(--surface-2)" data-q="${esc(q.id)}">
-                    <div class="row" style="margin-bottom:8px">
-                      <b>Câu ${esc(q.q_no)}</b>
-                      ${
-                        q.audio_ref
-                          ? `<button class="btn sm primary" data-audio-play="${esc(q.audio_ref)}" data-audio-target="qaudio-${esc(q.id)}">▶ Nghe câu</button>
-                             <select class="select" data-speed-for="qaudio-${esc(q.id)}" style="padding:3px 6px;font-size:12px">
-                               <option value="0.75" ${audioSpeed === 0.75 ? 'selected' : ''}>0.75x</option>
-                               <option value="1" ${audioSpeed === 1 ? 'selected' : ''}>1.0x</option>
-                               <option value="1.25" ${audioSpeed === 1.25 ? 'selected' : ''}>1.25x</option>
-                             </select>`
-                          : `<button class="btn sm" data-qspeak="${esc(q.id)}">🔊 Đọc câu</button>`
-                      }
-                    </div>
-                    ${
-                      q.audio_ref
-                        ? `<div class="exam-audio-bar"><audio class="exam-audio" id="qaudio-${esc(q.id)}" controls preload="none" style="display:none" data-audio-src="${esc(q.audio_ref)}"></audio></div>`
-                        : ''
-                    }
-                    <div class="lang-text" style="margin-bottom:8px">${q.prompt_html}</div>
-                    ${
-                      sharedImg
-                        ? `<div class="q-diagram"><img class="exam-img" data-asset-img="${esc(sharedImg)}" alt="Hình câu ${esc(q.q_no)}" /></div>`
-                        : ''
-                    }
-                    ${
-                      q.options
-                        .map((op, idx) => {
-                          const optNo = idx + 1;
-                          let cls = 'option-btn';
-                          if (isShown) {
-                            if (optNo === q.answer_index) cls += ' correct';
-                            else if (picked === optNo) cls += ' wrong';
-                          } else if (picked === optNo) {
-                            cls += ' selected';
-                          }
-                          return `
-                            <button class="${cls}" data-pick="${optNo}" data-qid="${esc(q.id)}" data-sec="${esc(sec.key)}" data-grp="${grp.group_no}" data-ans="${q.answer_index}">
-                              <b>${optNo}.</b> ${esc(op.text)}
-                              ${!sharedImg && op.img ? `<div style="margin-top:6px"><img class="exam-img" data-asset-img="${esc(op.img)}" alt="Đáp án ${optNo}" /></div>` : ''}
-                              ${isShown && op.meaning ? `<div class="muted" style="margin-top:3px">→ ${esc(op.meaning)}${op.reason ? ` — ${esc(op.reason)}` : ''}</div>` : ''}
-                            </button>`;
-                        })
-                        .join('')
-                    }
-                    ${
-                      isShown
-                        ? `<div style="margin-top:8px;font-size:13px">
-                            ${q.prompt_vi ? `<div><b>Dịch:</b> ${esc(q.prompt_vi)}</div>` : ''}
-                            ${q.grammar_note ? `<div><b>Ghi chú:</b> ${esc(q.grammar_note)}</div>` : ''}
-                            ${q.explanation ? `<div class="muted">${esc(q.explanation)}</div>` : ''}
-                            ${q.traps_vi ? `<div class="muted" style="margin-top:4px"><b>Bẫy thường gặp:</b> ${esc(q.traps_vi)}</div>` : ''}
-                            ${
-                              q.script?.length
-                                ? `<details style="margin-top:6px"><summary>Script hội thoại</summary>${q.script
-                                    .map((ln) => `<div><b>${esc(ln.sp)}:</b> ${esc(ln.text)} <span class="muted">(${esc(ln.vi)})</span></div>`)
-                                    .join('')}</details>`
-                                : ''
-                            }
-                          </div>`
-                        : ''
-                    }
-                  </div>`;
-              })
-              .join('')}
+            ${renderGroupQuestions(grp.questions, sec.key, grp.group_no)}
           </div>`,
           )
           .join('')}

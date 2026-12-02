@@ -9,7 +9,7 @@ from pathlib import Path
 from import_n2_exams import import_listening_exam_file, import_reading_exam_file
 from import_n2_vocab import import_n2_vocab
 from import_studio import import_studio_articles, import_studio_dict
-from pack_builder import PACKS_DIR, open_content_db
+from pack_builder import ROOT_DIR, open_content_db
 
 
 def main() -> None:
@@ -28,9 +28,17 @@ def main() -> None:
 
     exam_data_dir = args.n2_dir / "JLPT N2 - 32 đề web" / "data"
     if exam_data_dir.exists():
-        r_total = sum(import_reading_exam_file(f, conn) for f in sorted(exam_data_dir.glob("n2-*.js")))
+        r_files = sorted(exam_data_dir.glob("n2-*.js"))
+        ddc_r = exam_data_dir / "du-doan-chot.js"
+        if ddc_r.exists():
+            r_files.append(ddc_r)
+        r_total = sum(import_reading_exam_file(f, conn) for f in r_files)
         l_dir = exam_data_dir / "nghe"
-        l_total = sum(import_listening_exam_file(f, conn) for f in sorted(l_dir.glob("n2-*.js"))) if l_dir.exists() else 0
+        l_files = sorted(l_dir.glob("n2-*.js")) if l_dir.exists() else []
+        ddc_l = l_dir / "du-doan-chot.js"
+        if ddc_l.exists():
+            l_files.append(ddc_l)
+        l_total = sum(import_listening_exam_file(f, conn) for f in l_files)
         print(f"[exams] {r_total} reading/grammar Qs, {l_total} listening items")
 
     studio_js = args.studio_dir / "data.js"
@@ -46,7 +54,7 @@ def main() -> None:
     conn.close()
 
     audio_src = args.n2_dir / "JLPT N2 - 32 đề web" / "audio"
-    audio_dst = PACKS_DIR / "ja" / "audio"
+    audio_dst = ROOT_DIR / "packs" / "ja" / "audio"
     if audio_src.exists():
         copied = 0
         for item in audio_src.rglob("*"):

@@ -193,6 +193,13 @@ td.hidden-col:hover { filter: blur(0); }
   background: #fff;
   display: block;
 }
+.passage-block { margin-bottom: 14px; }
+.exam-passage {
+  margin-bottom: 10px;
+  background: var(--surface);
+  border-left: 3px solid var(--accent);
+}
+.passage-body p { margin: 8px 0; }
 
 .popup-dict {
   position: fixed;

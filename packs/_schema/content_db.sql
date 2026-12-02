@@ -95,7 +95,11 @@ CREATE TABLE IF NOT EXISTS exam_questions (
     answer_gap_sec REAL NOT NULL DEFAULT 0,
     script_json TEXT NOT NULL DEFAULT '[]',   -- [{"sp":..., "text":..., "vi":...}]
     traps_vi TEXT NOT NULL DEFAULT '',
-    vocab_json TEXT NOT NULL DEFAULT '[]'
+    vocab_json TEXT NOT NULL DEFAULT '[]',
+    passage_id TEXT NOT NULL DEFAULT '',
+    passage_html TEXT NOT NULL DEFAULT '',
+    passage_vi TEXT NOT NULL DEFAULT '',
+    cue_text TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS idx_eq_exam ON exam_questions(exam_id);

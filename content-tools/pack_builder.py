@@ -120,8 +120,8 @@ def seed_from_json(conn: sqlite3.Connection, seed: dict[str, Any]) -> None:
                 for q in grp.get("questions", []):
                     conn.execute(
                         """INSERT OR REPLACE INTO exam_questions
-                        (id, group_id, exam_id, q_no, prompt_html, prompt_vi, options_json, answer_index, explanation, grammar_note, audio_ref, duration_sec, answer_gap_sec, script_json, traps_vi, vocab_json)
-                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        (id, group_id, exam_id, q_no, prompt_html, prompt_vi, options_json, answer_index, explanation, grammar_note, audio_ref, duration_sec, answer_gap_sec, script_json, traps_vi, vocab_json, passage_id, passage_html, passage_vi, cue_text)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                         (
                             q["id"],
                             gid,
@@ -139,6 +139,10 @@ def seed_from_json(conn: sqlite3.Connection, seed: dict[str, Any]) -> None:
                             json.dumps(q.get("script", []), ensure_ascii=False),
                             q.get("traps_vi", ""),
                             json.dumps(q.get("vocab", []), ensure_ascii=False),
+                            q.get("passage_id", ""),
+                            q.get("passage_html", ""),
+                            q.get("passage_vi", ""),
+                            q.get("cue_text", ""),
                         ),
                     )
 

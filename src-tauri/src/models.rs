@@ -218,6 +218,14 @@ pub struct ExamQuestion {
     pub answer_gap_sec: f64,
     pub script: Vec<ScriptLine>,
     pub traps_vi: String,
+    #[serde(default)]
+    pub passage_id: String,
+    #[serde(default)]
+    pub passage_html: String,
+    #[serde(default)]
+    pub passage_vi: String,
+    #[serde(default)]
+    pub cue_text: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

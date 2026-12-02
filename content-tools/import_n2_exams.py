@@ -2,19 +2,31 @@
 
 from __future__ import annotations
 
+import html
 import json
+import re
 import sqlite3
 from pathlib import Path
 
 from pack_builder import extract_assigned_json, open_content_db
 
 
+def format_passage_html(paragraphs: list[str]) -> str:
+    parts: list[str] = []
+    for p in paragraphs:
+        escaped = html.escape(str(p), quote=False)
+        escaped = re.sub(r"&lt;(/?)u&gt;", r"<\1u>", escaped)
+        parts.append(f"<p>{escaped}</p>")
+    return "".join(parts)
+
+
 def import_reading_exam_file(js_path: Path, conn: sqlite3.Connection) -> int:
     data = extract_assigned_json(js_path.read_text(encoding="utf-8"))
     ex_id = data["id"]
+    passages = data.get("passages") or {}
     conn.execute(
         "INSERT OR REPLACE INTO exams(id, level, year, month, label, kind, blueprint_ref) VALUES (?,?,?,?,?,?,?)",
-        (ex_id, "N2", int(data.get("y", 0)), int(data.get("m", 0)), f"JLPT N2 {data.get('label', ex_id)}", "reading_grammar", "default"),
+        (ex_id, "N2", int(data.get("y") or 2026), int(data.get("m") or 12), f"JLPT N2 {data.get('label', ex_id)}", "reading_grammar", "default"),
     )
     q_count = 0
     for si, sec in enumerate(data.get("sections", [])):
@@ -41,10 +53,15 @@ def import_reading_exam_file(js_path: Path, conn: sqlite3.Connection) -> int:
                     }
                     for o in q.get("o", [])
                 ]
+                pid_raw = str(q.get("p") or "").strip()
+                pas = passages.get(pid_raw) if pid_raw else None
+                passage_id = f"{ex_id}:p{pid_raw}" if pas else ""
+                passage_html = format_passage_html(pas.get("p", [])) if pas else ""
+                passage_vi = "\n\n".join(str(x) for x in pas.get("vi", [])) if pas else ""
                 conn.execute(
                     """INSERT OR REPLACE INTO exam_questions
-                    (id, group_id, exam_id, q_no, prompt_html, prompt_vi, options_json, answer_index, explanation, grammar_note, audio_ref, duration_sec, answer_gap_sec, script_json, traps_vi, vocab_json)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (id, group_id, exam_id, q_no, prompt_html, prompt_vi, options_json, answer_index, explanation, grammar_note, audio_ref, duration_sec, answer_gap_sec, script_json, traps_vi, vocab_json, passage_id, passage_html, passage_vi, cue_text)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (
                         q["id"],
                         gid,
@@ -62,6 +79,10 @@ def import_reading_exam_file(js_path: Path, conn: sqlite3.Connection) -> int:
                         "[]",
                         "",
                         "[]",
+                        passage_id,
+                        passage_html,
+                        passage_vi,
+                        q.get("can", "") or "",
                     ),
                 )
                 q_count += 1

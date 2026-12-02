@@ -163,6 +163,10 @@ export interface ExamQuestion {
   answer_gap_sec: number;
   script: ScriptLine[];
   traps_vi: string;
+  passage_id?: string;
+  passage_html?: string;
+  passage_vi?: string;
+  cue_text?: string;
 }
 
 export interface ExamGroup {
