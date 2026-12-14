@@ -19,11 +19,45 @@ import {
   renderSafeExamHtml,
   rerollMondaiAssignment,
   scoreExamPaper,
+  examLevels,
+  examSessions,
+  shufflePractice,
 } from '../src/core/exam_logic.ts';
 import { parseTxtBook } from '../src/core/book_parser.ts';
 import { buildTtsChunks } from '../src/core/tts.ts';
 import { tokenizeWithFixedTerms } from '../src/core/fixed_matcher.ts';
 import { VOCAB_MASK_PRESETS, formatQuizView } from '../src/core/vocab_logic.ts';
+
+test('pairs each session with the right audio and separates predictions by level', () => {
+  const doc = { id: 'n2-2024-12', level: 'N2', kind: 'reading_grammar', year: 2024, month: 12 };
+  const papers = [
+    { ...doc, id: 'du-doan-chot', year: 2026 },
+    { ...doc, id: 'n1-2024-12', level: 'N1' },
+    { ...doc, id: doc.id + '-listen', kind: 'listening' },
+    doc,
+  ];
+  assert.deepEqual(examLevels(papers), ['N1', 'N2']);
+  const sessions = examSessions(papers, 'N2');
+  assert.equal(sessions.length, 2);
+  assert.equal(sessions[0].audio.id, doc.id + '-listen');
+  assert.equal(sessions[1].predicted, true);
+  assert.equal(examSessions(papers, 'N1')[0].audio, undefined);
+});
+
+test('a shared track stays ordered when shuffled with other questions', () => {
+  const items = ['group.mp3', 'group.mp3', 'other.mp3'].map((audio_ref, id) => ({ question: { id, audio_ref } }));
+  assert.deepEqual(shufflePractice(items, () => 0).map(x => x.question.id), [2, 0, 1]);
+});
+
+test('same 90/180 passes N2 and falls short of N1', () => {
+  const sections = ['moji', 'dokkai', 'choukai'].map(key => ({
+    key, groups: [{ questions: [{ id: key, answer_index: 1 }, { id: key + '-2', answer_index: 1 }] }],
+  }));
+  const picks = { moji: 1, dokkai: 1, choukai: 1 };
+  assert.equal(scoreExamPaper({ sections, level: 'N2' }, picks).scaled.passed, true);
+  assert.equal(scoreExamPaper({ sections, level: 'N1' }, picks).scaled.passed, false);
+  assert.equal(scoreExamPaper({ sections, level: 'N1' }, { ...picks, 'moji-2': 1 }).scaled.passed, true);
+});
 
 test('isListeningPrintedOptions follows official JLPT booklet printing rules', () => {
   assert.equal(isListeningPrintedOptions(1, '1'), true);

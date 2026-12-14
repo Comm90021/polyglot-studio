@@ -2,6 +2,8 @@ import { api } from '../core/bridge';
 import {
   PLACEHOLDER_OPTION_TEXT,
   drawMondaiAssignments,
+  examLevels,
+  examSessions,
   getSharedOptionImg,
   isListeningPrintedOptions,
   renderSafeExamHtml,
@@ -10,10 +12,12 @@ import {
   type DrawOptions,
 } from '../core/exam_logic';
 import { store } from '../core/store';
+import { icon, levelTabs } from '../core/icons';
 import { esc, showToast } from '../core/ui';
 import type { ExamGroupMeta, ExamPaper, ExamSummary, MockResultItem, PracticeQuestionItem } from '../core/types';
 import {
   buildCombinedFullPaper,
+  closeGroupAudio,
   formatDurationMmSs,
   hydrateMediaAssets,
   renderPassagesAndQuestionsHtml,
@@ -64,6 +68,16 @@ let mockDocPicks: Record<string, number> = {};
 let mockListenPicks: Record<string, number> = {};
 let mockShowSheet = false;
 let mockElapsedSec = 0;
+const mockSpent = new Map<string,number>();
+let checkpoint=0;
+function rememberChoiceTime(id:string){
+  const now=performance.now();
+  mockSpent.set(id, (mockSpent.get(id)||0) + Math.round(now-checkpoint));
+  checkpoint=now;
+}
+
+let docSubmittedSec: number | null = null;
+let canContinueListening = false;
 let mockTimerHandle: number | null = null;
 let reviewPaper: ExamPaper | null = null;
 let reviewPicks: Record<string, number> = {};
@@ -83,7 +97,8 @@ let browsePaper: ExamPaper | null = null;
 let browseSecKey = '';
 let browsePicks: Record<string, number> = {};
 
-function cleanupExamTimersAndAudio(): void {
+export function cleanupExamTimersAndAudio(): void {
+  closeGroupAudio();
   if (mockTimerHandle !== null) {
     window.clearInterval(mockTimerHandle);
     mockTimerHandle = null;
@@ -96,16 +111,30 @@ function cleanupExamTimersAndAudio(): void {
   listenPlaying = false;
 }
 
+let context = '';
+
+function resetPractice() {
+  practiceItems = [];
+  practiceIdx = 0;
+  practicePicks.clear();
+  practiceUnlockedScript.clear();
+  practiceSession = { done: 0, correct: 0 };
+}
+
 export function consumeExamIntent(): void {
   if (!store.subIntent) return;
-  if (store.subIntent === 'exam_practice') {
-    viewMode = 'hub';
-    store.subIntent = '';
-    // Launch random practice immediately
-    practiceScope = 'tron';
-    practiceTitle = 'Luyện từng câu · Trộn tất cả';
+  if (store.subIntent === 'exam_practice' || store.subIntent === 'exam_listen') {
+    const listen = store.subIntent === 'exam_listen';
+    resetPractice();
+    practiceScope = listen ? 'nghe' : 'tron';
+    practiceFilterVal = practiceSearch = '';
+    practiceOnlyUnanswered = false;
+    practiceTitle = listen ? 'Luyện nghe' : 'Luyện từng câu';
     viewMode = 'practice';
-    practiceItems = [];
+    store.subIntent = '';
+  } else if (store.subIntent === 'exam_starred') {
+    viewMode = 'starred';
+    store.subIntent = '';
   } else if (store.subIntent === 'exam_draw') {
     viewMode = 'draw';
     store.subIntent = '';
@@ -121,8 +150,33 @@ export function consumeExamIntent(): void {
 export async function renderExam(root: HTMLElement): Promise<void> {
   const pack = store.activePack;
   if (!pack) return;
-  consumeExamIntent();
   const packId = pack.manifest.id;
+  const nextContext = packId + ':' + store.examLevel;
+  if (context !== nextContext) {
+    cleanupExamTimersAndAudio();
+    resetPractice();
+    allGroupMetaCache = [];
+    drawnGroups = [];
+    wrongTab = 'doc';
+    wrongSecFilter = 'all';
+    viewMode = 'hub';
+    context = nextContext;
+  }
+  if (store.subIntent.startsWith('browse:') || store.subIntent.startsWith('mock:')) {
+    const [mode, id] = store.subIntent.split(':');
+    store.subIntent = '';
+    const paper = await api.getExamPaper(packId, id);
+    if (mode === 'mock') return openCombinedExamMock(root, packId, id, paper.label);
+    browsePaper = paper;
+    browseSecKey = paper.sections[0]?.key || '';
+    browsePicks = {};
+    viewMode = 'browse';
+  }
+  consumeExamIntent();
+  if (root.dataset.examMode !== viewMode) {
+    window.scrollTo(0, 0);
+    root.dataset.examMode = viewMode;
+  }
   const bcp47 = pack.manifest.tts.bcp47;
 
   if (viewMode === 'practice') {
@@ -180,7 +234,7 @@ async function startPractice(
   practiceFilterVal = filterValue;
   practiceSearch = search;
   practiceOnlyUnanswered = onlyUnanswered;
-  practiceItems = await api.drawPracticeQuestions(packId, {
+  practiceItems = await api.drawPracticeQuestions(packId, { level: store.examLevel,
     scope,
     filterValue,
     search,
@@ -198,11 +252,13 @@ async function startPractice(
 async function openCombinedExamMock(root: HTMLElement, packId: string, baseId: string, label: string): Promise<void> {
   cleanupExamTimersAndAudio();
   const exams = await api.listExams(packId);
+  drawnGroups = [];
   const docMeta = exams.find((e) => e.id === baseId && e.kind !== 'listening');
   const listenMeta = exams.find((e) => e.id === `${baseId}-listen` || (e.id === baseId && e.kind === 'listening'));
   const docPaper = docMeta ? await api.getExamPaper(packId, docMeta.id) : null;
   const listenPaper = listenMeta ? await api.getExamPaper(packId, listenMeta.id) : null;
   activeMockPaper = buildCombinedFullPaper(docPaper, listenPaper, label);
+  docSubmittedSec = null;
   mockDocPicks = {};
   mockListenPicks = {};
   mockElapsedSec = 0;
@@ -212,17 +268,23 @@ async function openCombinedExamMock(root: HTMLElement, packId: string, baseId: s
 
 async function renderHubView(root: HTMLElement, packId: string): Promise<void> {
   cleanupExamTimersAndAudio();
-  const [exams, wrongList, starList, mockHistory, groupMeta] = await Promise.all([
+  const [allExams, wrong, starred, history, groupMeta] = await Promise.all([
     api.listExams(packId),
     api.listQuestionStatuses(packId, { onlyWrong: true }),
     api.listQuestionStatuses(packId, { onlyStarred: true }),
-    api.listMockResults(packId, 8),
-    api.listExamGroupsMeta(packId),
+    api.listMockResults(packId, 40),
+    api.listExamGroupsMeta(packId, store.examLevel),
   ]);
   allGroupMetaCache = groupMeta;
 
-  const docExams = exams.filter((e) => e.kind !== 'listening');
-  const listenExams = exams.filter((e) => e.kind === 'listening');
+  const level = store.examLevel;
+  const sessions = examSessions(allExams, level);
+  const docExams = sessions.map(s => s.doc);
+  const ids = new Set(allExams.filter(e => e.level === level).map(e => e.id));
+  const wrongList = wrong.filter(s => ids.has(s.exam_id));
+  const starList = starred.filter(s => ids.has(s.exam_id));
+  const mockHistory = history.filter(m => ids.has(m.exam_id) || m.config?.level === level).slice(0, 8);
+  const actual = sessions.filter(s => !s.predicted);
 
   // Unique Mondai kinds for "Học theo dạng"
   const docMondais = Array.from(
@@ -244,64 +306,41 @@ async function renderHubView(root: HTMLElement, packId: string): Promise<void> {
   root.innerHTML = `
     <div class="page-header">
       <div>
-        <h1 class="page-title">Luyện đề & Thi thử</h1>
-        <div class="muted">${docExams.length} đề Đọc/Ngữ pháp · ${listenExams.length} đề Nghe hiểu · Luyện từng câu, Bốc đề ngẫu nhiên, Thi thử có đồng hồ</div>
+        <h1 class="page-title">Luyện đề ${esc(level)}</h1>
+        <div class="muted">${actual.length} kỳ thi · ${actual.filter(s => s.audio).length} đề nghe${actual.length < sessions.length ? ' · 1 đề dự đoán' : ''}</div>
       </div>
-      <div class="row">
-        <button class="btn sm" id="hub-wrong">❌ Câu sai (${wrongList.length})</button>
-        <button class="btn sm" id="hub-star">⭐ Đánh dấu (${starList.length})</button>
-      </div>
+      ${levelTabs(examLevels(allExams), level)}
     </div>
 
-    <div class="grid-cards">
+    <div class="grid-cards exam-start">
       <div class="card">
-        <h3>🎯 Luyện từng câu</h3>
-        <div class="muted" style="margin-bottom:10px">Hiện từng câu một, chấm & giải thích ngay, tự ghi nhớ câu sai.</div>
-        <div class="row" style="margin-bottom:10px">
-          <button class="btn primary sm" data-pstart="ngon_ngu" data-ptitle="Luyện từng câu · Ngôn ngữ">🎲 Ngôn ngữ</button>
-          <button class="btn primary sm" data-pstart="dokkai" data-ptitle="Luyện từng câu · Đọc hiểu">🎲 Đọc hiểu</button>
-          <button class="btn primary sm" data-pstart="nghe" data-ptitle="Luyện từng câu · Nghe hiểu">🎲 Nghe hiểu</button>
-          <button class="btn sm" data-pstart="tron" data-ptitle="Luyện từng câu · Trộn tất cả">🎲 Trộn tất cả</button>
+        <h3>${icon('target')} Luyện từng câu</h3>
+        <div class="row" style="margin:14px 0">
+          <button class="btn sm" data-pstart="ngon_ngu" data-ptitle="Kiến thức ngôn ngữ">Ngôn ngữ</button>
+          <button class="btn sm" data-pstart="dokkai" data-ptitle="Đọc hiểu">Đọc hiểu</button>
+          <button class="btn sm" data-pstart="nghe" data-ptitle="Nghe hiểu">Nghe hiểu</button>
+          <button class="btn sm primary" data-pstart="tron" data-ptitle="Trộn tất cả">Trộn tất cả</button>
         </div>
         <div class="row">
-          <input class="input" id="hub-search-q" placeholder="Tìm câu hỏi, ngữ pháp..." style="flex:1;min-width:140px" />
-          <button class="btn sm" id="hub-search-go">Tìm & Luyện</button>
+          <input class="input" id="hub-search-q" aria-label="Từ khóa" placeholder="Tìm câu hỏi, ngữ pháp..." style="flex:1;min-width:120px" />
+          <button class="btn" id="hub-search-go">Tìm và luyện</button>
         </div>
       </div>
-
       <div class="card">
-        <h3>✍️ Làm đề thi thử</h3>
-        <div class="muted" style="margin-bottom:10px">Bốc đề 14 Mondai Đọc + 5 Mondai Nghe, đồng hồ thi thật, chấm điểm /180.</div>
-        <div class="row" style="margin-bottom:10px">
-          <button class="btn primary" id="hub-draw">🎲 Bốc đề ngẫu nhiên</button>
-        </div>
-        <div class="row">
-          <select class="select" id="hub-mock-exam" style="flex:1;min-width:160px">
-            ${docExams.map((e) => `<option value="${esc(e.id)}">${esc(e.label)} (${e.question_count} câu)</option>`).join('')}
+        <h3>${icon('clock')} Thi thử</h3>
+        <div class="row" style="margin:14px 0">
+          <select class="select" aria-label="Kỳ thi" id="hub-mock-exam" style="flex:1;min-width:135px">
+            ${docExams.map(e => `<option value="${esc(e.id)}">${esc(e.label)}</option>`).join('')}
           </select>
-          <button class="btn sm" id="hub-mock-go">Làm nguyên đề này</button>
+          <button class="btn primary" id="hub-mock-go">Làm đề</button>
         </div>
+        <button class="btn sm" id="hub-draw">${icon('shuffle')} Bốc đề ngẫu nhiên</button>
       </div>
     </div>
 
-    <div class="grid-cards">
-      <button type="button" class="card" id="hub-wrong-card" style="text-align:left;cursor:pointer">
-        <div class="row">
-          <b>❌ Câu đã sai</b>
-          <span class="spacer"></span>
-          <span class="badge unknown">${wrongList.length} câu</span>
-        </div>
-        <div class="muted" style="margin-top:6px">Tách Ngôn ngữ+Đọc hiểu và Nghe. Làm đúng 1 lần hoặc bấm Đã hiểu là tự bỏ.</div>
-      </button>
-
-      <button type="button" class="card" id="hub-star-card" style="text-align:left;cursor:pointer">
-        <div class="row">
-          <b>⭐ Câu đã đánh dấu</b>
-          <span class="spacer"></span>
-          <span class="badge">${starList.length} câu</span>
-        </div>
-        <div class="muted" style="margin-top:6px">Xem lại và luyện các câu bạn đã gắn sao.</div>
-      </button>
+    <div class="row" style="margin-bottom:18px">
+      <button class="btn" id="hub-wrong">${icon('wrong')} Câu sai (${wrongList.length})</button>
+      <button class="btn" id="hub-star">${icon('star')} Đã đánh dấu (${starList.length})</button>
     </div>
 
     ${
@@ -328,7 +367,7 @@ async function renderHubView(root: HTMLElement, packId: string): Promise<void> {
     }
 
     <div class="card" style="margin-bottom:16px">
-      <h3>📚 Luyện từng câu theo dạng (問題)</h3>
+      <h3>Luyện theo dạng bài (問題)</h3>
       <div class="muted" style="margin-bottom:8px">Ngôn ngữ & Đọc hiểu</div>
       <div class="row" style="margin-bottom:12px">
         ${docMondais
@@ -353,41 +392,34 @@ async function renderHubView(root: HTMLElement, packId: string): Promise<void> {
       }
     </div>
 
-    <div class="card">
-      <h3>🗂️ Duyệt theo kỳ thi (${exams.length} phần đề)</h3>
-      <div class="exam-hub-grid">
-        ${docExams
-          .map((e) => {
-            const hasListen = listenExams.some((l) => l.id === `${e.id}-listen`);
-            return `
-              <div class="card" style="box-shadow:none;background:var(--surface-2)">
-                <div style="font-weight:700">${esc(e.label)}</div>
-                <div class="muted" style="margin:4px 0 8px">${e.question_count} câu đọc/ngữ pháp${hasListen ? ' + phần Nghe' : ''}</div>
-                <div class="row">
-                  <button class="btn sm" data-browse-ex="${esc(e.id)}">📖 Xem đề</button>
-                  ${hasListen ? `<button class="btn sm" data-browse-ex="${esc(e.id)}-listen">🎧 Xem nghe</button>` : ''}
-                  <button class="btn sm primary" data-mock-base="${esc(e.id)}" data-label="${esc(e.label)}">✍ Thi thử</button>
-                </div>
-              </div>`;
-          })
-          .join('')}
-      </div>
+    <div class="card paper-list">
+      <h3>Danh sách đề thi</h3>
+      ${sessions.map(({ doc, audio, predicted }) => `
+        <div class="paper-row">
+          <div class="paper-icon">${icon(predicted ? 'star' : 'file')}</div>
+          <div class="paper-label"><b>${esc(doc.label)}</b>
+            <span>${doc.question_count} câu đọc và ngữ pháp${audio ? ' · ' + audio.question_count + ' câu nghe' : ''}</span>
+          </div>
+          <div class="row">
+            <button class="btn sm" data-browse-ex="${esc(doc.id)}">Xem đề</button>
+            ${audio ? `<button class="btn sm" data-browse-ex="${esc(audio.id)}">${icon('headphones')} Nghe</button>` : ''}
+            <button class="btn sm primary" data-mock-base="${esc(doc.id)}" data-label="${esc(doc.label)}">Thi thử</button>
+          </div>
+        </div>`).join('')}
     </div>
   `;
 
+  root.querySelectorAll<HTMLElement>('[data-level]').forEach(btn => {
+    btn.onclick = () => {
+      store.selectLevel(btn.dataset.level!);
+      void renderExam(root);
+    };
+  });
   root.querySelector('#hub-wrong')?.addEventListener('click', () => {
     viewMode = 'wrong';
     void renderExam(root);
   });
-  root.querySelector('#hub-wrong-card')?.addEventListener('click', () => {
-    viewMode = 'wrong';
-    void renderExam(root);
-  });
   root.querySelector('#hub-star')?.addEventListener('click', () => {
-    viewMode = 'starred';
-    void renderExam(root);
-  });
-  root.querySelector('#hub-star-card')?.addEventListener('click', () => {
     viewMode = 'starred';
     void renderExam(root);
   });
@@ -443,8 +475,18 @@ async function renderHubView(root: HTMLElement, packId: string): Promise<void> {
       if (cfg?.picks_meta?.length) {
         reviewPaper = await api.buildCustomExam(packId, item.title, cfg.picks_meta);
       } else {
-        reviewPaper = await api.getExamPaper(packId, item.exam_id);
+        const id = item.mode === 'nghe' && ids.has(item.exam_id + '-listen') ? item.exam_id + '-listen' : item.exam_id;
+        reviewPaper = await api.getExamPaper(packId, id);
       }
+      if (item.mode === 'full') {
+        if (!cfg?.picks_meta?.length && ids.has(item.exam_id + '-listen')) {
+          const listening = await api.getExamPaper(packId, item.exam_id + '-listen');
+          reviewPaper = buildCombinedFullPaper(reviewPaper, listening, item.title)!;
+        }
+      } else {
+        reviewPaper.sections = reviewPaper.sections.filter(s => (s.key === 'choukai') === (item.mode === 'nghe'));
+      }
+      canContinueListening = false;
       reviewPicks = item.picks || {};
       reviewWrongOnly = false;
       viewMode = 'mock_review';
@@ -455,7 +497,7 @@ async function renderHubView(root: HTMLElement, packId: string): Promise<void> {
 
 async function renderPracticeView(root: HTMLElement, packId: string, bcp47: string): Promise<void> {
   if (practiceItems.length === 0) {
-    practiceItems = await api.drawPracticeQuestions(packId, {
+    practiceItems = await api.drawPracticeQuestions(packId, { level: store.examLevel,
       scope: practiceScope,
       filterValue: practiceFilterVal,
       search: practiceSearch,
@@ -466,6 +508,7 @@ async function renderPracticeView(root: HTMLElement, packId: string, bcp47: stri
   }
 
   const item = practiceItems[practiceIdx];
+  const shownAt = performance.now();
 
   root.innerHTML = `
     <div class="page-header">
@@ -539,11 +582,11 @@ async function renderPracticeView(root: HTMLElement, packId: string, bcp47: stri
   });
   root.querySelector<HTMLInputElement>('#pr-unans')?.addEventListener('change', (e) => {
     practiceOnlyUnanswered = (e.target as HTMLInputElement).checked;
-    practiceItems = [];
+    resetPractice();
     void renderExam(root);
   });
   root.querySelector('#pr-redraw')?.addEventListener('click', () => {
-    practiceItems = [];
+    resetPractice();
     void renderExam(root);
   });
 
@@ -567,7 +610,7 @@ async function renderPracticeView(root: HTMLElement, packId: string, bcp47: stri
         questionId: item.question.id,
         selectedIndex: pick,
         isCorrect: ok,
-        elapsedMs: 3000,
+        elapsedMs: Math.round(performance.now()-shownAt),
       });
       if (ok && practiceScope === 'wrong') {
         showToast('✔ Đúng — đã bỏ khỏi danh sách câu sai');
@@ -609,15 +652,16 @@ async function renderPracticeView(root: HTMLElement, packId: string, bcp47: stri
     if (practiceIdx + 1 < practiceItems.length) {
       practiceIdx += 1;
     } else {
-      practiceItems = [];
+      resetPractice();
     }
+    window.scrollTo(0, 0);
     void renderExam(root);
   });
 }
 
 async function renderDrawView(root: HTMLElement, packId: string): Promise<void> {
   if (!allGroupMetaCache.length) {
-    allGroupMetaCache = await api.listExamGroupsMeta(packId);
+    allGroupMetaCache = await api.listExamGroupsMeta(packId, store.examLevel);
   }
   if (!drawnGroups.length && allGroupMetaCache.length) {
     drawnGroups = drawMondaiAssignments(allGroupMetaCache, drawOpts);
@@ -627,7 +671,7 @@ async function renderDrawView(root: HTMLElement, packId: string): Promise<void> 
     <div class="page-header">
       <div>
         <button class="btn sm" id="dr-back" style="margin-bottom:4px">← Trang chủ Luyện đề</button>
-        <h1 class="page-title">🎲 Bốc đề ngẫu nhiên (theo Mondai chuẩn)</h1>
+        <h1 class="page-title">Bốc đề ngẫu nhiên · ${esc(store.examLevel)}</h1>
         <div class="muted">Mỗi Mondai bốc từ 1 đề thi thật khác nhau — bấm ↻ để bốc lại riêng từng phần trước khi làm bài</div>
       </div>
     </div>
@@ -707,9 +751,10 @@ async function renderDrawView(root: HTMLElement, packId: string): Promise<void> 
     if (!drawnGroups.length) return;
     activeMockPaper = await api.buildCustomExam(
       packId,
-      'Đề bốc ngẫu nhiên',
+      `Đề bốc ngẫu nhiên ${store.examLevel}`,
       drawnGroups.map((g) => ({ exam_id: g.exam_id, group_no: g.group_no })),
     );
+    docSubmittedSec = null;
     mockDocPicks = {};
     mockListenPicks = {};
     mockElapsedSec = 0;
@@ -745,7 +790,7 @@ async function renderMockOverview(root: HTMLElement, packId: string): Promise<vo
         docQCount > 0
           ? `<div class="card">
               <h3>Phần 1 · 言語知識・読解</h3>
-              <div class="muted" style="margin-bottom:10px">${docQCount} câu · ${docSecs.reduce((a, s) => a + s.groups.length, 0)} Mondai · Thời gian chuẩn 105 phút</div>
+              <div class="muted" style="margin-bottom:10px">${docQCount} câu · ${docSecs.reduce((a, s) => a + s.groups.length, 0)} Mondai · ${activeMockPaper.level === 'N1' ? 110 : 105} phút</div>
               <button class="btn primary" id="mo-start-doc">▶ Bắt đầu làm Phần 1</button>
             </div>`
           : ''
@@ -754,7 +799,7 @@ async function renderMockOverview(root: HTMLElement, packId: string): Promise<vo
         listenQCount > 0
           ? `<div class="card">
               <h3>Phần 2 · 聴解 (Nghe hiểu)</h3>
-              <div class="muted" style="margin-bottom:10px">${listenQCount} câu · Phát nối liên tục như thi thật · Thời gian chuẩn 50 phút</div>
+              <div class="muted" style="margin-bottom:10px">${listenQCount} câu · Phát nối liên tục như thi thật · ${activeMockPaper.level === 'N1' ? 60 : 50} phút</div>
               <button class="btn primary" id="mo-start-listen">🎧 Bắt đầu thi Phần Nghe</button>
             </div>`
           : ''
@@ -772,7 +817,7 @@ async function renderMockOverview(root: HTMLElement, packId: string): Promise<vo
               <div class="row" style="padding:6px 0;border-bottom:1px solid var(--border)">
                 <b>${esc(r.title || r.exam_id)}</b>
                 <span class="badge">${esc(r.mode)}</span>
-                <span class="muted">${r.total_score}/${r.max_score} câu</span>
+                <span class="muted">${r.total_score}/${r.max_score} ${r.mode === 'full' ? 'điểm' : 'câu'}</span>
                 <span class="muted">${new Date(r.created_at).toLocaleString('vi-VN')}</span>
               </div>`,
               )
@@ -809,7 +854,8 @@ async function renderMockDocView(root: HTMLElement, packId: string, bcp47: strin
   const docSecs = activeMockPaper.sections.filter((s) => s.key !== 'choukai');
   const allDocQs = docSecs.flatMap((s) => s.groups.flatMap((g) => g.questions));
   const totalGroups = docSecs.reduce((a, s) => a + s.groups.length, 0);
-  const fullLimitSec = totalGroups >= 14 ? 6300 : 0; // 105 phút cho đủ 14 Mondai
+  const n1 = activeMockPaper.level === 'N1';
+  const fullLimitSec = totalGroups >= (n1 ? 13 : 14) ? (n1 ? 6600 : 6300) : 0;
 
   const updateClockText = (el: HTMLElement | null) => {
     if (!el) return;
@@ -822,11 +868,13 @@ async function renderMockDocView(root: HTMLElement, packId: string, bcp47: strin
   };
 
   if (mockTimerHandle === null) {
+    checkpoint=performance.now();
+    if(mockElapsedSec===0)mockSpent.clear();
     mockTimerHandle = window.setInterval(() => {
       mockElapsedSec += 1;
       updateClockText(root.querySelector('#md-clock'));
       if (fullLimitSec > 0 && mockElapsedSec === fullLimitSec) {
-        showToast('Hết giờ làm bài 105 phút!');
+        showToast('Đã hết thời gian làm bài!');
       }
     }, 1000);
   }
@@ -913,6 +961,7 @@ async function renderMockDocView(root: HTMLElement, packId: string, bcp47: strin
     btn.addEventListener('click', () => {
       const qid = btn.dataset.qid!;
       const pick = Number(btn.dataset.pick);
+      rememberChoiceTime(qid);
       mockDocPicks[qid] = pick;
       const card = btn.closest('[data-q]');
       card?.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach((b) => {
@@ -939,13 +988,13 @@ async function renderMockDocView(root: HTMLElement, packId: string, bcp47: strin
           const p = mockDocPicks[q.id];
           if (p != null) {
             await api.recordAttempt(packId, {
-              examId: activeMockPaper!.id,
+              examId: drawnGroups.find(g => g.kind !== 'listening' && g.group_no === grp.group_no)?.exam_id || activeMockPaper!.id,
               sectionKey: sec.key,
               groupNo: grp.group_no,
               questionId: q.id,
               selectedIndex: p,
               isCorrect: p === q.answer_index,
-              elapsedMs: 3000,
+              elapsedMs: mockSpent.get(q.id) || 0,
             });
           }
         }
@@ -964,10 +1013,12 @@ async function renderMockDocView(root: HTMLElement, packId: string, bcp47: strin
         read: summary.scaled.read ?? 0,
       },
       picks: mockDocPicks,
-      config: drawnGroups.length ? { picks_meta: drawnGroups.map((g) => ({ exam_id: g.exam_id, group_no: g.group_no })) } : {},
+      config: { level: store.examLevel, picks_meta: drawnGroups.map(g => ({ exam_id: g.exam_id, group_no: g.group_no })) },
       durationSec: elapsed,
     });
 
+    docSubmittedSec = elapsed;
+    canContinueListening = activeMockPaper!.sections.some(s => s.key === 'choukai');
     reviewPaper = docOnlyPaper;
     reviewPicks = { ...mockDocPicks };
     reviewWrongOnly = false;
@@ -1002,7 +1053,7 @@ async function renderMockListenView(root: HTMLElement, packId: string, bcp47: st
         const ex = seenRel.get(q.audio_ref);
         if (ex) ex.qids.push(q.id);
         else {
-          const t: TrackItem = { rel: q.audio_ref, label: `問題 ${grp.group_no} · Câu ${q.q_no}`, qids: [q.id] };
+          const t: TrackItem = { rel: q.audio_ref, label: q.audio_ref.startsWith('audio/n1/') ? `問題 ${grp.group_no}` : `問題 ${grp.group_no} · Câu ${q.q_no}`, qids: [q.id] };
           seenRel.set(q.audio_ref, t);
           tracks.push(t);
         }
@@ -1011,6 +1062,8 @@ async function renderMockListenView(root: HTMLElement, packId: string, bcp47: st
   }
 
   if (mockTimerHandle === null) {
+    checkpoint=performance.now();
+    if(mockElapsedSec===0)mockSpent.clear();
     mockTimerHandle = window.setInterval(() => {
       mockElapsedSec += 1;
       const el = root.querySelector('#ml-clock');
@@ -1101,6 +1154,7 @@ async function renderMockListenView(root: HTMLElement, packId: string, bcp47: st
 
     try {
       const url = await api.loadPackAssetUrl(packId, t.rel);
+      if (!root.isConnected || viewMode !== 'mock_listen') return;
       if (!listenAudio) listenAudio = new Audio();
       listenAudio.src = url;
       listenAudio.playbackRate = 1.0;
@@ -1144,6 +1198,7 @@ async function renderMockListenView(root: HTMLElement, packId: string, bcp47: st
     btn.addEventListener('click', () => {
       const qid = btn.dataset.lqid!;
       const pick = Number(btn.dataset.lpick);
+      rememberChoiceTime(qid);
       mockListenPicks[qid] = pick;
       const box = btn.closest('[data-lq]');
       box?.querySelectorAll<HTMLButtonElement>('[data-lpick]').forEach((b) => {
@@ -1172,34 +1227,36 @@ async function renderMockListenView(root: HTMLElement, packId: string, bcp47: st
           const p = mockListenPicks[q.id];
           if (p != null) {
             await api.recordAttempt(packId, {
-              examId: listenPaper.id,
+              examId: drawnGroups.find(g => g.kind === 'listening' && g.group_no === grp.group_no)?.exam_id || listenPaper.id.replace(/(-listen)?$/, '-listen'),
               sectionKey: sec.key,
               groupNo: grp.group_no,
               questionId: q.id,
               selectedIndex: p,
               isCorrect: p === q.answer_index,
-              elapsedMs: 3000,
+              elapsedMs: mockSpent.get(q.id) || 0,
             });
           }
         }
       }
     }
 
+    const full = docSubmittedSec !== null && activeMockPaper?.sections.some(s => s.key !== 'choukai');
+    reviewPaper = full ? activeMockPaper! : listenPaper;
+    reviewPicks = full ? { ...mockDocPicks, ...mockListenPicks } : { ...mockListenPicks };
+    const scaled = scoreExamPaper(reviewPaper, reviewPicks).scaled;
+    canContinueListening = false;
     await api.saveMockResult(packId, {
       examId: listenPaper.id,
-      title: `${listenPaper.label} · Nghe hiểu`,
-      mode: 'nghe',
-      totalScore: summary.ok,
-      maxScore: summary.max,
-      passed: (summary.scaled.listen ?? 0) >= 19,
-      sectionScores: { listen: summary.scaled.listen ?? 0 },
-      picks: mockListenPicks,
-      config: drawnGroups.length ? { picks_meta: drawnGroups.map((g) => ({ exam_id: g.exam_id, group_no: g.group_no })) } : {},
-      durationSec: elapsed,
+      title: full ? listenPaper.label : `${listenPaper.label} · Nghe hiểu`,
+      mode: full ? 'full' : 'nghe',
+      totalScore: full ? scaled.total ?? 0 : summary.ok,
+      maxScore: full ? 180 : summary.max,
+      passed: full ? !!scaled.passed : (summary.scaled.listen ?? 0) >= 19,
+      sectionScores: { lang: scaled.lang ?? 0, read: scaled.read ?? 0, listen: scaled.listen ?? 0 },
+      picks: reviewPicks,
+      config: { level: store.examLevel, picks_meta: drawnGroups.map(g => ({ exam_id: g.exam_id, group_no: g.group_no })) },
+      durationSec: elapsed + (docSubmittedSec ?? 0),
     });
-
-    reviewPaper = listenPaper;
-    reviewPicks = { ...mockListenPicks };
     reviewWrongOnly = false;
     viewMode = 'mock_review';
     void renderExam(root);
@@ -1222,6 +1279,7 @@ async function renderMockReviewView(root: HTMLElement, packId: string, bcp47: st
         <div class="muted">Đúng ${summary.ok}/${summary.max} câu · Bỏ trống ${summary.blank} câu</div>
       </div>
       <div class="row">
+        ${canContinueListening ? '<button class="btn primary" id="rv-listen">Làm tiếp phần nghe</button>' : ''}
         <button class="btn sm ${!reviewWrongOnly ? 'primary' : ''}" id="rv-all">Xem lại tất cả</button>
         <button class="btn sm ${reviewWrongOnly ? 'primary' : ''}" id="rv-wrong">Chỉ câu sai</button>
       </div>
@@ -1232,7 +1290,7 @@ async function renderMockReviewView(root: HTMLElement, packId: string, bcp47: st
         ${summary.scaled.lang !== null ? `<span class="badge">言語知識: <b>${summary.scaled.lang}/60</b> (${summary.bands.lang[0]}/${summary.bands.lang[1]})</span>` : ''}
         ${summary.scaled.read !== null ? `<span class="badge">読解: <b>${summary.scaled.read}/60</b> (${summary.bands.read[0]}/${summary.bands.read[1]})</span>` : ''}
         ${summary.scaled.listen !== null ? `<span class="badge">聴解: <b>${summary.scaled.listen}/60</b> (${summary.bands.listen[0]}/${summary.bands.listen[1]})</span>` : ''}
-        ${summary.scaled.total !== null ? `<span class="badge ${summary.scaled.passed ? 'known' : 'unknown'}">Tổng ước tính: <b>${summary.scaled.total}/180</b></span>` : ''}
+        ${summary.scaled.total !== null ? `<span class="badge ${summary.scaled.passed ? 'known' : 'unknown'}">Tổng ước tính: <b>${summary.scaled.total}/${summary.scaled.listen === null ? 120 : 180}</b>${summary.scaled.passed === null ? '' : summary.scaled.passed ? ' · Đạt' : ' · Chưa đạt'}</span>` : ''}
       </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px">
         ${summary.byMondai
@@ -1283,6 +1341,13 @@ async function renderMockReviewView(root: HTMLElement, packId: string, bcp47: st
 
   hydrateMediaAssets(root, packId, bcp47, () => audioSpeed);
 
+  root.querySelector('#rv-listen')?.addEventListener('click', () => {
+    cleanupExamTimersAndAudio();
+    mockElapsedSec = 0;
+    listenTrackIdx = 0;
+    viewMode = 'mock_listen';
+    void renderExam(root);
+  });
   root.querySelector('#rv-back')?.addEventListener('click', () => {
     viewMode = 'hub';
     void renderExam(root);
@@ -1298,7 +1363,7 @@ async function renderMockReviewView(root: HTMLElement, packId: string, bcp47: st
 }
 
 async function renderWrongView(root: HTMLElement, packId: string, bcp47: string): Promise<void> {
-  const wrongItems = await api.drawPracticeQuestions(packId, { scope: 'wrong', limit: 300 });
+  const wrongItems = await api.drawPracticeQuestions(packId, { level: store.examLevel, scope: 'wrong', limit: 300 });
   const docWrongs = wrongItems.filter((x) => x.exam_kind !== 'listening' && x.question.section_key !== 'choukai');
   const ngheWrongs = wrongItems.filter((x) => x.exam_kind === 'listening' || x.question.section_key === 'choukai');
 
@@ -1411,7 +1476,7 @@ async function renderWrongView(root: HTMLElement, packId: string, bcp47: string)
 }
 
 async function renderStarredView(root: HTMLElement, packId: string, bcp47: string): Promise<void> {
-  const starItems = await api.drawPracticeQuestions(packId, { scope: 'starred', limit: 300 });
+  const starItems = await api.drawPracticeQuestions(packId, { level: store.examLevel, scope: 'starred', limit: 300 });
   root.innerHTML = `
     <div class="page-header">
       <div>
@@ -1533,7 +1598,7 @@ async function renderBrowseExamView(root: HTMLElement, packId: string, bcp47: st
                   allowPickAfterReveal: false,
                 },
                 browsePicks,
-                false,
+                true,
               )}
             </div>`,
             )
@@ -1579,6 +1644,7 @@ async function renderBrowseExamView(root: HTMLElement, packId: string, bcp47: st
   root.querySelector('#br-practice')?.addEventListener('click', () => {
     void startPractice(root, packId, browsePaper!.label, 'exam', browsePaper!.id);
   });
+  const browseAt = performance.now();
   root.querySelector('#br-mock')?.addEventListener('click', () => {
     const baseId = browsePaper!.id.replace(/-listen$/, '');
     void openCombinedExamMock(root, packId, baseId, browsePaper!.label);
@@ -1598,7 +1664,7 @@ async function renderBrowseExamView(root: HTMLElement, packId: string, bcp47: st
         questionId: qid,
         selectedIndex: pick,
         isCorrect: pick === ans,
-        elapsedMs: 3000,
+        elapsedMs: Math.round(performance.now()-browseAt),
       });
       void renderExam(root);
     });

@@ -1,3 +1,5 @@
+import { localDay, mergeJournals } from './daily';
+import { shufflePractice } from './exam_logic';
 import { decodeWebBytes } from './article_extract';
 import { tokenizeWithFixedTerms } from './fixed_matcher';
 import type {
@@ -32,13 +34,13 @@ declare global {
   }
 }
 
-const isTauri = () => typeof window !== 'undefined' && Boolean(window.__TAURI_INTERNALS__?.invoke);
+export const isTauri = () => typeof window !== 'undefined' && Boolean(window.__TAURI_INTERNALS__?.invoke);
 
 async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   return window.__TAURI_INTERNALS__!.invoke<T>(cmd, args);
 }
 
-// --- Lightweight Web/Browser Dev Fallback (uses packs/*/sample_seed.json + localStorage) ---
+// Web builds start with a small catalog and fetch each collection on demand.
 const SEED_PACK_IDS = ['ja', 'en'];
 const webPackCache = new Map<string, { summary: PackSummary; seed: any }>();
 const webFixedTermsCache = new Map<string, FixedTerm[]>();
@@ -80,17 +82,44 @@ async function loadWebPack(packId: string) {
   const blueprint = await fetchJson<any>(`/packs/${packId}/exam_blueprint.json`, { pack_id: packId, levels: {} });
   const highlight_rules = await fetchJson<any>(`/packs/${packId}/highlight_rules.json`, { pack_id: packId, groups: [] });
   const sources = await fetchJson<any[]>(`/packs/${packId}/sources.json`, []);
-  const seed = await fetchJson<any>(`/packs/${packId}/sample_seed.json`, {});
+  const catalog = packId === 'ja' ? await fetchJson<any>(`/packs/${packId}/web/catalog.json`, null) : null;
+  const seed = catalog || await fetchJson<any>(`/packs/${packId}/sample_seed.json`, {});
   const entry = {
-    summary: { manifest, blueprint, highlight_rules, sources, has_content_db: false } as PackSummary,
+    summary: { manifest, blueprint, highlight_rules, sources, has_content_db: !!catalog, script_pages: catalog?.scripts } as PackSummary,
     seed,
   };
   webPackCache.set(packId, entry);
   return entry;
 }
 
+const webCollections = new Map<string, Promise<any[]>>();
+
+async function collection(packId: string, key: string): Promise<any[]> {
+  const { seed, summary } = await loadWebPack(packId);
+  if (!summary.has_content_db) return seed[key] || [];
+  if (!key.startsWith('exams-') && !seed.counts[key]) return [];
+  const url = `/packs/${packId}/web/${key}.json`;
+  if (!webCollections.has(url)) {
+    webCollections.set(url, fetch(url).then(res => {
+      if (!res.ok) throw new Error(`Không tải được ${key} (HTTP ${res.status})`);
+      return res.json();
+    }).catch(err => {
+      webCollections.delete(url);
+      throw err;
+    }));
+  }
+  return webCollections.get(url)!;
+}
+
+async function webPapers(packId: string, level?: string): Promise<any[]> {
+  const { seed, summary } = await loadWebPack(packId);
+  if (!summary.has_content_db) return (seed.exams || []).filter((e: ExamPaper) => !level || e.level === level);
+  const levels = [...new Set((seed.papers as ExamSummary[]).map(p => p.level))].filter(l => !level || l === level);
+  return (await Promise.all(levels.map(l => collection(packId, `exams-${l}`)))).flat();
+}
+
 function todayStr(): string {
-  return new Date().toISOString().slice(0, 10);
+  return localDay();
 }
 
 function addDays(dateStr: string, days: number): string {
@@ -146,10 +175,10 @@ export const api = {
       pack_id: packId,
       srs_total: srs.length,
       srs_due: srs.filter((c) => c.due_date <= today).length,
-      vocab_total: (seed.vocab_items || []).length,
+      vocab_total: seed.counts?.vocab_items ?? (seed.vocab_items || []).length,
       vocab_unknown: markVals.filter((v) => v === 'unknown').length,
       vocab_known: markVals.filter((v) => v === 'known').length,
-      articles_total: (seed.articles || []).length,
+      articles_total: seed.counts?.articles ?? (seed.articles || []).length,
       articles_done: Object.values(done).filter(Boolean).length,
       attempts_total: attempts.length,
       attempts_correct: attempts.filter((a) => a.ok).length,
@@ -203,11 +232,10 @@ export const api = {
         offset: opts.offset ?? 0,
       });
     }
-    const { seed } = await loadWebPack(packId);
     const marks = lsGet<Record<string, string>>(`pg_marks_${packId}`, {});
     const q = (opts.search || '').trim().toLowerCase();
     const statusMode = opts.statusFilter || 'all';
-    const filtered = (seed.vocab_items || [])
+    const filtered = (await collection(packId, 'vocab_items'))
       .map((v: any) => ({ ...v, mark_status: marks[v.id] || 'unmarked' }))
       .filter((v: VocabItem) => {
         if (opts.bookId && opts.bookId !== 'ALL') {
@@ -244,23 +272,20 @@ export const api = {
         limit: opts.limit ?? 40,
       });
     }
-    const { seed } = await loadWebPack(packId);
     const marks = lsGet<Record<string, string>>(`pg_marks_${packId}`, {});
     const kind = opts.kind || 'mix';
     const src = opts.sourceFilter || 'priority';
-    let items: VocabQuizItem[] = (seed.vocab_quizzes || []).map((q: any, i: number) => ({
-      id: i + 1,
-      ...q,
-      options: [...(q.options || [])].sort(() => Math.random() - 0.5),
-      mark_status: marks[q.vocab_id] || 'unmarked',
-    }));
+    let items: VocabQuizItem[] = [...await collection(packId, 'vocab_quizzes')];
     if (kind !== 'mix' && kind !== 'all') items = items.filter((q) => q.kind === kind);
-    if (src === 'red' || src === 'unknown') items = items.filter((q) => q.mark_status === 'unknown');
+    if (src === 'red' || src === 'unknown') items = items.filter((q) => marks[q.vocab_id] === 'unknown');
     else if (src === 'exam') items = items.filter((q) => (q.exam_refs || []).length > 0);
     else if (src === 'books' && opts.bookId && opts.bookId !== 'ALL') {
       items = items.filter((q) => (q.sources || []).some((s: any) => Array.isArray(s) && s[0] === opts.bookId));
     }
-    return items.sort(() => Math.random() - 0.5).slice(0, opts.limit ?? 40);
+    return items.sort(() => Math.random() - 0.5).slice(0, opts.limit ?? 40).map((q, i) => ({
+      ...q, id: q.id ?? i + 1, options: [...q.options].sort(() => Math.random() - 0.5),
+      mark_status: marks[q.vocab_id] || 'unmarked',
+    }));
   },
 
   async setVocabMark(packId: string, vocabId: string, status: string): Promise<void> {
@@ -332,10 +357,9 @@ export const api = {
 
   async listArticles(packId: string, level?: string, search?: string): Promise<ArticleItem[]> {
     if (isTauri()) return tauriInvoke<ArticleItem[]>('list_articles', { packId, level: level ?? null, search: search ?? null });
-    const { seed } = await loadWebPack(packId);
     const done = lsGet<Record<string, boolean>>(`pg_art_${packId}`, {});
     const q = (search || '').trim().toLowerCase();
-    return (seed.articles || [])
+    return (await collection(packId, 'articles'))
       .map((a: any) => ({ ...a, read_done: Boolean(done[a.id]) }))
       .filter((a: ArticleItem) => {
         if (level && level !== 'ALL' && a.level !== level) return false;
@@ -348,6 +372,9 @@ export const api = {
     if (isTauri()) return tauriInvoke<void>('mark_article_done', { packId, articleId, quizScore });
     const done = lsGet<Record<string, boolean>>(`pg_art_${packId}`, {});
     done[articleId] = true;
+    const scores = lsGet<Record<string, number>>(`pg_quiz_${packId}`,{});
+    scores[articleId] = quizScore;
+    lsSet(`pg_quiz_${packId}`, scores);
     lsSet(`pg_art_${packId}`, done);
   },
 
@@ -378,13 +405,12 @@ export const api = {
 
   async lookupDict(packId: string, term: string): Promise<DictEntry[]> {
     if (isTauri()) return tauriInvoke<DictEntry[]>('lookup_dict', { packId, term });
-    const { seed } = await loadWebPack(packId);
     const q = term.trim().toLowerCase();
     if (!q) return [];
-    const dictHits: DictEntry[] = (seed.dict_entries || []).filter(
+    const dictHits: DictEntry[] = (await collection(packId, 'dict_entries')).filter(
       (d: DictEntry) => d.headword.toLowerCase().includes(q) || d.reading.toLowerCase().includes(q),
     );
-    const vocabHits: DictEntry[] = (seed.vocab_items || [])
+    const vocabHits: DictEntry[] = (await collection(packId, 'vocab_items'))
       .filter((v: any) => v.word.toLowerCase().includes(q) || v.reading.toLowerCase().includes(q))
       .map((v: any) => ({
         headword: v.word,
@@ -399,6 +425,7 @@ export const api = {
   async listExams(packId: string, kind?: string): Promise<ExamSummary[]> {
     if (isTauri()) return tauriInvoke<ExamSummary[]>('list_exams', { packId, kind: kind ?? null });
     const { seed } = await loadWebPack(packId);
+    if (seed.papers) return seed.papers.filter((e: ExamSummary) => !kind || kind === 'ALL' || e.kind === kind);
     return (seed.exams || [])
       .filter((e: any) => !kind || kind === 'ALL' || e.kind === kind)
       .map((e: any) => ({
@@ -417,16 +444,15 @@ export const api = {
 
   async getExamPaper(packId: string, examId: string): Promise<ExamPaper> {
     if (isTauri()) return tauriInvoke<ExamPaper>('get_exam_paper', { packId, examId });
-    const { seed } = await loadWebPack(packId);
-    const found = (seed.exams || []).find((e: any) => e.id === examId);
+    const summary = (await api.listExams(packId)).find(e => e.id === examId);
+    const found = (await webPapers(packId, summary?.level)).find((e: any) => e.id === examId);
     if (!found) throw new Error(`Exam ${examId} not found`);
     return normalizeWebPaper(found);
   },
 
   async buildRandomExam(packId: string, kind: string): Promise<ExamPaper> {
     if (isTauri()) return tauriInvoke<ExamPaper>('build_random_exam', { packId, kind });
-    const { seed } = await loadWebPack(packId);
-    const list = (seed.exams || []).filter((e: any) => e.kind === kind);
+    const list = (await webPapers(packId)).filter((e: any) => e.kind === kind);
     if (!list.length) throw new Error('No exams available');
     return normalizeWebPaper({ ...list[0], id: `random-${kind}`, label: 'Đề bốc ngẫu nhiên' });
   },
@@ -444,8 +470,9 @@ export const api = {
     },
   ): Promise<void> {
     if (isTauri()) return tauriInvoke<void>('record_attempt', { packId, ...payload });
-    const attempts = lsGet<Array<{ ok: boolean }>>(`pg_attempts_${packId}`, []);
-    attempts.push({ ok: payload.isCorrect });
+    type HistoryEvent = { ok:boolean; id?:string; ms?:number; day?:string };
+    const attempts = lsGet<HistoryEvent[]>(`pg_attempts_${packId}`, []);
+    attempts.push({ ok:payload.isCorrect, id:payload.questionId, ms:payload.elapsedMs, day:localDay() });
     lsSet(`pg_attempts_${packId}`, attempts);
 
     const statuses = lsGet<Record<string, QuestionStatusItem>>(`pg_qstatus_${packId}`, {});
@@ -465,12 +492,16 @@ export const api = {
     lsSet(`pg_qstatus_${packId}`, statuses);
   },
 
-  async listExamGroupsMeta(packId: string): Promise<ExamGroupMeta[]> {
-    if (isTauri()) return tauriInvoke<ExamGroupMeta[]>('list_exam_groups_meta', { packId });
-    const { seed } = await loadWebPack(packId);
+  async listExamGroupsMeta(packId: string, level?: string): Promise<ExamGroupMeta[]> {
+    if (isTauri()) {
+      const groups = await tauriInvoke<ExamGroupMeta[]>('list_exam_groups_meta', { packId });
+      if (!level) return groups;
+      const ids = new Set((await api.listExams(packId)).filter(e => e.level === level).map(e => e.id));
+      return groups.filter(g => ids.has(g.exam_id));
+    }
     const statuses = lsGet<Record<string, QuestionStatusItem>>(`pg_qstatus_${packId}`, {});
     const out: ExamGroupMeta[] = [];
-    for (const ex of seed.exams || []) {
+    for (const ex of await webPapers(packId, level)) {
       for (const sec of ex.sections || []) {
         for (const grp of sec.groups || []) {
           const qs = grp.questions || [];
@@ -496,10 +527,12 @@ export const api = {
 
   async buildCustomExam(packId: string, title: string, picks: MondaiPick[]): Promise<ExamPaper> {
     if (isTauri()) return tauriInvoke<ExamPaper>('build_custom_exam', { packId, title, picks });
-    const { seed } = await loadWebPack(packId);
+    const summaries = await api.listExams(packId);
+    const level = summaries.find(e => e.id === picks[0]?.exam_id)?.level;
+    const exams = await webPapers(packId, level);
     const secMap = new Map<string, any>();
     for (const pick of picks) {
-      const ex = (seed.exams || []).find((e: any) => e.id === pick.exam_id);
+      const ex = exams.find((e: any) => e.id === pick.exam_id);
       if (!ex) continue;
       for (const sec of ex.sections || []) {
         const grp = (sec.groups || []).find((g: any) => g.group_no === pick.group_no);
@@ -513,7 +546,7 @@ export const api = {
     const sections = Array.from(secMap.values());
     return normalizeWebPaper({
       id: `custom-${Date.now()}`,
-      level: seed.exams?.[0]?.level || 'N2',
+      level,
       label: title || 'Đề bốc ngẫu nhiên',
       kind: sections.some((s) => s.key === 'choukai') && sections.some((s) => s.key !== 'choukai') ? 'full' : 'reading_grammar',
       sections,
@@ -522,23 +555,24 @@ export const api = {
 
   async drawPracticeQuestions(
     packId: string,
-    opts: { scope: string; filterValue?: string; search?: string; onlyUnanswered?: boolean; limit?: number },
+    opts: { scope: string; level?: string; filterValue?: string; search?: string; onlyUnanswered?: boolean; limit?: number },
   ): Promise<PracticeQuestionItem[]> {
     if (isTauri()) {
       return tauriInvoke<PracticeQuestionItem[]>('draw_practice_questions', {
         packId,
         scope: opts.scope,
+        level: opts.level ?? null,
         filterValue: opts.filterValue ?? null,
         search: opts.search ?? null,
         onlyUnanswered: Boolean(opts.onlyUnanswered),
         limit: opts.limit ?? 100,
       });
     }
-    const { seed } = await loadWebPack(packId);
     const statuses = lsGet<Record<string, QuestionStatusItem>>(`pg_qstatus_${packId}`, {});
     const searchLower = (opts.search || '').trim().toLowerCase();
     let out: PracticeQuestionItem[] = [];
-    for (const ex of seed.exams || []) {
+    for (const ex of await webPapers(packId, opts.level)) {
+      if (ex.id.startsWith('du-doan-') && !['exam', 'wrong', 'starred'].includes(opts.scope)) continue;
       for (const sec of ex.sections || []) {
         for (const grp of sec.groups || []) {
           for (const q of grp.questions || []) {
@@ -563,7 +597,7 @@ export const api = {
                               ? `${ex.kind === 'listening' ? 'listening' : 'reading'}:${grp.group_no}` === opts.filterValue
                               : true;
             if (!okScope) continue;
-            if (searchLower && !`${q.prompt_html} ${q.prompt_vi} ${q.explanation}`.toLowerCase().includes(searchLower)) continue;
+            if (searchLower && !`${q.prompt_html} ${q.prompt_vi} ${q.explanation} ${q.passage_html || ''} ${q.options.map((o: any) => o.text).join(' ')}`.toLowerCase().includes(searchLower)) continue;
             out.push({
               exam_id: ex.id,
               exam_label: ex.label,
@@ -582,7 +616,7 @@ export const api = {
         }
       }
     }
-    if (!['wrong', 'starred', 'exam'].includes(opts.scope)) out = out.sort(() => Math.random() - 0.5);
+    if (!['wrong', 'starred', 'exam'].includes(opts.scope)) out = shufflePractice(out);
     return out.slice(0, opts.limit ?? 100);
   },
 
@@ -693,8 +727,7 @@ export const api = {
 
   async listMedia(packId: string): Promise<MediaItem[]> {
     if (isTauri()) return tauriInvoke<MediaItem[]>('list_media', { packId });
-    const { seed } = await loadWebPack(packId);
-    return seed.media_items || [];
+    return collection(packId, 'media_items');
   },
 
   async loadPackAssetUrl(packId: string, relPath: string): Promise<string> {
@@ -713,6 +746,7 @@ export const api = {
     const buf = await tauriInvoke<ArrayBuffer>('read_pack_asset', { packId, relPath: clean });
     const ext = clean.split('.').pop()?.toLowerCase() || '';
     const mimeMap: Record<string, string> = {
+      pdf: 'application/pdf', json: 'application/json',
       mp3: 'audio/mpeg',
       wav: 'audio/wav',
       ogg: 'audio/ogg',
@@ -773,6 +807,16 @@ export const api = {
     return JSON.parse(text) as T;
   },
 
+  async importLibrary():Promise<number> {
+    return tauriInvoke<number>('import_private_pack',{});
+  },
+  async saveProgressFile(json:string):Promise<boolean> {
+    return tauriInvoke<boolean>('save_progress_file',{json});
+  },
+  async pickProgressFile():Promise<string|null> {
+    return tauriInvoke<string|null>('pick_progress_file',{});
+  },
+
   async exportProgressBackup(): Promise<string> {
     const clientState: Record<string, unknown> = {};
     if (typeof localStorage !== 'undefined') {
@@ -782,13 +826,18 @@ export const api = {
         if (
           key === 'pg_active_pack' ||
           key === 'pg_settings' ||
+          key.startsWith('pg_daily_') || key.startsWith('pg_quiz_') ||
           key === 'pg_book_progress' ||
           key.startsWith('pg_art_stars_') ||
           key.startsWith('pg_media_read_') ||
           (!isTauri() && key.startsWith('pg_'))
         ) {
           const raw = localStorage.getItem(key);
-          if (raw !== null) clientState[key] = raw;
+          if (raw !== null && key === 'pg_settings') {
+            const settings = JSON.parse(raw);
+            delete settings.aiKey;
+            clientState[key] = JSON.stringify(settings);
+          } else if (raw !== null) clientState[key] = raw;
         }
       }
     }
@@ -814,11 +863,25 @@ export const api = {
 
   async importProgressBackup(rawJson: string, mode: 'merge' | 'replace' = 'merge'): Promise<string> {
     const parsed = JSON.parse(rawJson);
-    if (!parsed || typeof parsed !== 'object') {
+    if (!parsed || parsed.format!=='polyglot-backup-v1' || (!Array.isArray(parsed.srs_cards) && parsed.mode!=='web')) {
       throw new Error('Nội dung sao lưu JSON không hợp lệ');
     }
 
+    if(mode==='replace' && isTauri() && parsed.mode==='web')throw Error('Hãy chọn Nhập & Gộp khi chuyển từ trình duyệt.');
     const clientState = (parsed.client_state || {}) as Record<string, unknown>;
+    const currentKey = JSON.parse(localStorage.getItem('pg_settings') || '{}').aiKey || '';
+    if(mode==='merge'){
+      for(const [key,val] of Object.entries(clientState)){
+        const existing=localStorage.getItem(key);
+        if(!existing||typeof val!=='string')continue;
+        if(key.startsWith('pg_daily_'))clientState[key]=JSON.stringify(mergeJournals(JSON.parse(existing),JSON.parse(val)));
+        if(key==='pg_settings' || key==='pg_active_pack')delete clientState[key];
+      }
+    }
+    const nativeMessage = isTauri()?await tauriInvoke<string>('import_progress_json',{jsonStr:rawJson,mode}):null;
+    if (typeof clientState.pg_settings === 'string') {
+      clientState.pg_settings = JSON.stringify({...JSON.parse(clientState.pg_settings),aiKey:currentKey});
+    } else if(mode==='replace' && currentKey) clientState.pg_settings = JSON.stringify({aiKey:currentKey});
     if (typeof localStorage !== 'undefined') {
       if (mode === 'replace') {
         const toRemove: string[] = [];
@@ -849,9 +912,7 @@ export const api = {
       }
     }
 
-    if (isTauri()) {
-      return tauriInvoke<string>('import_progress_json', { jsonStr: rawJson, mode });
-    }
+    if(nativeMessage!==null)return nativeMessage;
     return `Đã khôi phục ${Object.keys(clientState).length} mục tiến độ trình duyệt.`;
   },
 };

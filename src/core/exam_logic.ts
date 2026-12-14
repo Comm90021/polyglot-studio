@@ -1,4 +1,37 @@
-import type { ExamGroupMeta, ExamOption, ExamPaper, ExamQuestion } from './types';
+import type { ExamGroupMeta, ExamOption, ExamPaper, ExamQuestion, ExamSummary, PracticeQuestionItem } from './types';
+
+export function examLevels(papers: ExamSummary[]): string[] {
+  return [...new Set(papers.map(p => p.level))].sort();
+}
+
+export function examSessions(papers: ExamSummary[], level: string) {
+  const selected = papers.filter(p => p.level === level);
+  const listening = new Map(selected.filter(p => p.kind === 'listening').map(p => [p.id, p]));
+  return selected.filter(p => p.kind !== 'listening').map(doc => ({
+    doc,
+    audio: listening.get(doc.id + '-listen'),
+    predicted: doc.id.startsWith('du-doan-'),
+  })).sort((a, b) => Number(a.predicted) - Number(b.predicted) ||
+    b.doc.year - a.doc.year || b.doc.month - a.doc.month);
+}
+
+// Shuffle recording groups rather than sending a learner to the middle of
+// a long track. Each group retains the order of the questions in its paper.
+export function shufflePractice(items: PracticeQuestionItem[], rng = Math.random) {
+  const groups = new Map<string, PracticeQuestionItem[]>();
+  for (const item of items) {
+    const key = item.question.audio_ref || item.question.passage_id || item.question.id;
+    const block = groups.get(key) || [];
+    block.push(item);
+    groups.set(key, block);
+  }
+  const blocks = Array.from(groups.values());
+  for (let i = blocks.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [blocks[i], blocks[j]] = [blocks[j], blocks[i]];
+  }
+  return blocks.flat();
+}
 
 export const PLACEHOLDER_OPTION_TEXT = /^\(hình \d+\)$/;
 
@@ -151,7 +184,7 @@ export function scoreExamPaper(paper: ExamPaper, picks: Record<string, number | 
   const total = fullParts.length >= 2 ? fullParts.reduce((a, b) => a + b, 0) : null;
   const passed =
     sLang !== null && sRead !== null && sListen !== null
-      ? total! >= 90 && sLang >= 19 && sRead >= 19 && sListen >= 19
+      ? total! >= (paper.level === 'N1' ? 100 : 90) && sLang >= 19 && sRead >= 19 && sListen >= 19
       : null;
 
   return {

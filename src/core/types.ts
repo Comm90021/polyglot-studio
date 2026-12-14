@@ -84,6 +84,7 @@ export interface PackSummary {
   highlight_rules: HighlightRules;
   sources: SourceEntry[];
   has_content_db: boolean;
+  script_pages?: Record<string, number>;
 }
 
 export interface VocabBook {

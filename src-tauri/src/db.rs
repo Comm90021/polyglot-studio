@@ -622,7 +622,7 @@ pub fn upsert_srs_card(
     meaning: &str,
     extra: &str,
 ) -> Result<(), String> {
-    let today = Utc::now().date_naive().format("%Y-%m-%d").to_string();
+    let today = chrono::Local::now().date_naive().format("%Y-%m-%d").to_string();
     let now = Utc::now().to_rfc3339();
     progress
         .execute(
@@ -635,7 +635,7 @@ pub fn upsert_srs_card(
 }
 
 pub fn get_due_srs(progress: &Connection, pack_id: &str, limit: usize) -> Result<Vec<SrsCard>, String> {
-    let today = Utc::now().date_naive().format("%Y-%m-%d").to_string();
+    let today = chrono::Local::now().date_naive().format("%Y-%m-%d").to_string();
     let mut stmt = progress
         .prepare(
             "SELECT pack_id, item_id, item_type, term, reading, meaning, extra, box, ease, interval_days, due_date, lapses
@@ -676,7 +676,7 @@ pub fn review_srs_card(progress: &Connection, pack_id: &str, item_id: &str, corr
     let (box_idx, ease, interval_days, due_str, lapses) =
         row.ok_or_else(|| "SRS card not found".to_string())?;
     let due_date = NaiveDate::parse_from_str(&due_str, "%Y-%m-%d")
-        .unwrap_or_else(|_| Utc::now().date_naive());
+        .unwrap_or_else(|_| chrono::Local::now().date_naive());
     let old = SrsState {
         box_idx,
         ease,
@@ -684,7 +684,7 @@ pub fn review_srs_card(progress: &Connection, pack_id: &str, item_id: &str, corr
         due_date,
         lapses,
     };
-    let today = Utc::now().date_naive();
+    let today = chrono::Local::now().date_naive();
     let next = next_state(Some(&old), correct, today);
     let next_due = next.due_date.format("%Y-%m-%d").to_string();
     let now = Utc::now().to_rfc3339();
@@ -993,17 +993,29 @@ pub fn build_random_exam(content: &Connection, kind: &str) -> Result<ExamPaper, 
     })
 }
 
-pub fn load_evidence(progress: &Connection, pack_id: &str) -> Result<Vec<EvidencePoint>, String> {
+pub fn load_evidence(content: &Connection, progress: &Connection, pack_id: &str, level: &str) -> Result<Vec<EvidencePoint>, String> {
     let now = Utc::now();
     let mut out = Vec::new();
 
+    let mut questions = content.prepare(
+        "SELECT q.id FROM exam_questions q JOIN exams e ON q.exam_id = e.id
+         WHERE e.level = ?1 AND e.id NOT LIKE 'du-doan-%'"
+    ).map_err(|e| e.to_string())?;
+    let ids = questions.query_map([level], |r| r.get::<_, String>(0))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<std::collections::HashSet<_>, _>>()
+        .map_err(|e| e.to_string())?;
+
     let mut stmt = progress
-        .prepare("SELECT section_key, is_correct, created_at FROM attempts WHERE pack_id = ?1")
+        .prepare("SELECT section_key, is_correct, created_at, question_id FROM attempts WHERE pack_id = ?1")
         .map_err(|e| e.to_string())?;
     let rows = stmt
-        .query_map([pack_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i32>(1)?, r.get::<_, String>(2)?)))
+        .query_map([pack_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i32>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)))
         .map_err(|e| e.to_string())?;
-    for (sec, ok, ts) in rows.flatten() {
+    for (sec, ok, ts, qid) in rows.flatten() {
+        if !ids.contains(&qid) {
+            continue;
+        }
         let days = chrono::DateTime::parse_from_rfc3339(&ts)
             .map(|dt| (now - dt.with_timezone(&Utc)).num_hours() as f64 / 24.0)
             .unwrap_or(0.0);
@@ -1289,6 +1301,7 @@ pub fn draw_practice_questions(
     progress: &Connection,
     pack_id: &str,
     scope: &str,
+    level: Option<&str>,
     filter_value: Option<&str>,
     search: Option<&str>,
     only_unanswered: bool,
@@ -1308,12 +1321,13 @@ pub fn draw_practice_questions(
              JOIN exam_groups g ON g.id = q.group_id
              JOIN exam_sections s ON s.id = g.section_id
              JOIN exams e ON e.id = q.exam_id
+             WHERE (?1 IS NULL OR e.level = ?1)
              ORDER BY e.year DESC, e.month DESC, e.id, s.sort_order, g.sort_order, CAST(q.q_no AS INTEGER), q.q_no",
         )
         .map_err(|e| e.to_string())?;
 
     let rows = stmt
-        .query_map([], |r| {
+        .query_map([level], |r| {
             let qid: String = r.get(0)?;
             let opts_s: String = r.get(4)?;
             let script_s: String = r.get(11)?;
@@ -1368,6 +1382,9 @@ pub fn draw_practice_questions(
             continue;
         }
 
+        if item.exam_id.starts_with("du-doan-") && !matches!(scope, "exam" | "wrong" | "starred") {
+            continue;
+        }
         let sec_key = item.question.section_key.as_str();
         let gno = item.question.group_no;
         let matches = match scope {
@@ -1417,7 +1434,21 @@ pub fn draw_practice_questions(
 
     if matches!(scope, "all" | "tron" | "ngon_ngu" | "lang" | "dokkai" | "read" | "doc" | "nghe" | "listen" | "section" | "mondai") {
         let mut rng = thread_rng();
-        out.shuffle(&mut rng);
+        let mut groups: HashMap<String, Vec<PracticeQuestionItem>> = HashMap::new();
+        for item in out {
+            let q = &item.question;
+            let key = if !q.audio_ref.is_empty() {
+                &q.audio_ref
+            } else if !q.passage_id.is_empty() {
+                &q.passage_id
+            } else {
+                &q.id
+            };
+            groups.entry(key.clone()).or_default().push(item);
+        }
+        let mut blocks: Vec<_> = groups.into_values().collect();
+        blocks.shuffle(&mut rng);
+        out = blocks.into_iter().flatten().collect();
     }
     out.truncate(limit);
     Ok(out)

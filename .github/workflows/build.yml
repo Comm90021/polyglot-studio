@@ -192,3 +192,34 @@ jobs:
           prerelease: true
           make_latest: true
           files: release-assets/*
+
+  daily-release:
+    needs: [build-windows, build-android]
+    if: github.ref == 'refs/heads/release/daily-0.3.0' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+      - name: Publish versioned installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir published
+          mapfile -t setup < <(find installers/polyglot-studio-windows -name '*0.3.0*x64*setup.exe')
+          test "${#setup[@]}" -eq 1
+          cp "${setup[0]}" published/PolyglotStudio-0.3.0-windows-x64-setup.exe
+          cp installers/polyglot-studio-android-apk/PolyglotStudio-arm64-release.apk published/PolyglotStudio-0.3.0-android-arm64.apk
+          cd published
+          sha256sum *.exe *.apk > SHA256SUMS.txt
+          cat > ../notes.md <<'NOTES'
+          ## Polyglot Studio 0.3.0
+          * Windows 64-bit và Android ARM64. Bản APK dùng khóa ký tạm. Hãy xuất và kiểm tra file sao lưu trước khi đổi bản cài.
+          * Mở **Gói & Cài đặt → Nhập gói học liệu** để dùng lịch học, sách N1 và Kaiwa từ gói .tar cá nhân. Học liệu riêng được lưu ngoài GitHub.
+          * Chuyển tiến độ giữa hai máy bằng **Xuất sao lưu** và **Nhập & Gộp**.
+          NOTES
+          gh release create v0.3.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Polyglot Studio 0.3.0 · Windows & Android" --notes-file ../notes.md *.exe *.apk SHA256SUMS.txt

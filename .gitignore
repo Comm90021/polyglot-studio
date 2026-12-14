@@ -8,9 +8,16 @@ __pycache__/
 
 # Keep copyrighted or large built study packs out of git
 packs/*/content.sqlite
+packs/*/web/
 packs/*/audio/
 packs/*/media/
 src-tauri/packs/
 *.sqlite
 *.db
 .secrets/
+*.keystore
+*.jks
+*.tar
+*.apk
+*.exe
+*.msi

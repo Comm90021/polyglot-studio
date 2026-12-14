@@ -1,6 +1,10 @@
-import { api } from '../core/bridge';
+import { api, isTauri } from '../core/bridge';
 import { store, type RouteId } from '../core/store';
 import { esc } from '../core/ui';
+import { examLevels, examSessions } from '../core/exam_logic';
+import { icon, levelTabs, type Icon } from '../core/icons';
+
+const number = (n: number) => n.toLocaleString('vi-VN');
 
 export async function renderDashboard(root: HTMLElement, navigate: (r: RouteId) => void): Promise<void> {
   const pack = store.activePack;
@@ -9,88 +13,105 @@ export async function renderDashboard(root: HTMLElement, navigate: (r: RouteId) 
     return;
   }
 
-  const dash = await api.getDashboard(pack.manifest.id, pack.manifest.default_level);
-  const acc = dash.attempts_total > 0 ? Math.round((dash.attempts_correct / dash.attempts_total) * 100) : 0;
+  const { id } = pack.manifest;
+  const [papers, dash, books, statuses] = await Promise.all([
+    api.listExams(id), api.getDashboard(id, store.examLevel), api.getVocabBooks(id), api.listQuestionStatuses(id),
+  ]);
+  const levels = examLevels(papers);
+  const level = store.examLevel;
+  const sessions = examSessions(papers, level).filter(s => !s.predicted);
+  const total = sessions.reduce((sum, x) => sum + x.doc.question_count + (x.audio?.question_count || 0), 0);
+  const years = sessions.map(s => s.doc.year).filter(Boolean);
+  const ids = new Set(sessions.flatMap(s => [s.doc.id, s.audio?.id]));
+  const attempts = statuses.filter(s => ids.has(s.exam_id) && s.attempts_count > 0);
+  const correct = attempts.filter(s => s.is_correct).length;
+  const course = id === 'ja' ? 'JLPT ' + level : pack.manifest.name.split(' (')[0] + ' ' + level;
+  const date = new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const action = (name: Icon, color: string, label: string, desc: string, route: RouteId, intent = '') =>
+    `<button class="study-link card" data-go="${route}" data-intent="${intent}">
+      <span class="study-icon ${color}">${icon(name)}</span>
+      <span><strong>${label}</strong><small>${desc}</small></span>${icon('right')}
+    </button>`;
+  const progress = (label: string, value: number, max: number, color: string) =>
+    `<div class="stat-line">
+      <div><span>${label}</span><small><b>${number(value)}</b> / ${number(max)}</small></div>
+      <progress class="${color}" max="${max || 1}" value="${value}"></progress>
+    </div>`;
 
   root.innerHTML = `
-    <div class="page-header">
-      <div>
-        <h1 class="page-title">Hôm nay · ${esc(pack.manifest.name)}</h1>
-        <div class="muted">Gói đang active: <b>${esc(pack.manifest.id)}</b> (${esc(pack.manifest.native_name)}) · ${pack.has_content_db ? 'SQLite đầy đủ' : 'Dữ liệu mẫu (chạy importer để nạp full)'}</div>
+    <header class="page-header dash-header">
+      <h1 class="page-title">Hôm nay</h1>
+      <div class="today-date">${icon('calendar')}${esc(date.charAt(0).toUpperCase() + date.slice(1))}</div>
+    </header>
+    ${id==='ja'&&isTauri()?`<section class="card" style="margin-bottom:16px">
+      <h3>Học mỗi ngày · Đọc, nghe và Kaiwa</h3>
+      <div class="row"><span class="muted">Mở gói học liệu cá nhân từ máy để bắt đầu.</span>
+      <button class="btn primary" data-go="packs">Nhập gói học liệu</button></div></section>`:''}
+    <section class="course-hero ${id === 'ja' ? 'japan' : ''}">
+      <div class="hero-copy">
+        ${levelTabs(levels, level) || `<span class="badge">${pack.has_content_db ? 'Bộ đề' : 'Dữ liệu mẫu'}</span>`}
+        <h2>Ôn thi ${esc(course)}</h2>
+        <p>${sessions.length} kỳ thi ${years.length && Math.max(...years) !== Math.min(...years) ? `(${Math.min(...years)}–${Math.max(...years)})` : ''} <span>·</span> ${number(total)} câu hỏi</p>
+        <div class="row">
+          <button class="btn primary" data-go="exam" data-intent="exam_practice">${icon('play')} Luyện từng câu</button>
+          <button class="btn" data-go="exam" data-intent="exam_draw">${icon('shuffle')} Bốc đề thi thử</button>
+        </div>
       </div>
-      <div class="row">
-        <button class="btn primary" data-go="vocab" data-intent="vocab_srs">Ôn SRS (${dash.srs_due})</button>
-        <button class="btn" data-go="exam" data-intent="exam_practice">🎯 Luyện từng câu</button>
-        <button class="btn" data-go="exam" data-intent="exam_draw">🎲 Bốc đề thi thử</button>
-      </div>
+    </section>
+    <h2 class="dash-title">Học nhanh</h2>
+    <div class="study-grid">
+      ${action('cards', 'rose', 'Từ vựng', number(dash.vocab_total) + ' mục từ', 'vocab', 'vocab_grid')}
+      ${action('book', 'teal', 'Đọc hiểu', number(dash.articles_total) + ' bài đọc', 'reader')}
+      ${action('headphones', 'gold', 'Luyện nghe', number(sessions.reduce((n, s) => n + (s.audio?.question_count || 0), 0)) + ' câu nghe', 'exam', 'exam_listen')}
     </div>
 
-    <div class="grid-cards">
-      <div class="card">
-        <div class="muted">Thẻ SRS đến hạn</div>
-        <div class="kpi">${dash.srs_due} <span class="muted" style="font-size:14px">/ ${dash.srs_total}</span></div>
-        <div class="muted">Thuật toán 5 hộp (1 · 3 · 7 · 14 · 30 ngày)</div>
-      </div>
-      <div class="card">
-        <div class="muted">Từ vựng lưới</div>
-        <div class="kpi">${dash.vocab_known} <span class="muted" style="font-size:14px">/ ${dash.vocab_total}</span></div>
-        <div class="muted">Đánh dấu chưa thuộc: <b>${dash.vocab_unknown}</b></div>
-      </div>
-      <div class="card">
-        <div class="muted">Bài đọc hiểu</div>
-        <div class="kpi">${dash.articles_done} <span class="muted" style="font-size:14px">/ ${dash.articles_total}</span></div>
-        <div class="muted">Tô màu theo ${pack.highlight_rules.groups.length} nhóm quy tắc</div>
-      </div>
-      <div class="card">
-        <div class="muted">Tỉ lệ làm câu hỏi</div>
-        <div class="kpi">${acc}%</div>
-        <div class="muted">${dash.attempts_correct} / ${dash.attempts_total} câu đúng</div>
-      </div>
-    </div>
-
-    ${
-      dash.prediction
-        ? `<div class="card" style="margin-bottom:16px">
-            <h3>Dự đoán khả năng đỗ (${esc(pack.manifest.default_level)})</h3>
-            <p class="muted">
-              ${
-                dash.prediction.probability !== null
-                  ? `Xác suất ước tính: <b>${Math.round(dash.prediction.probability * 100)}%</b> (ngưỡng ${dash.prediction.pass_mark}/${dash.prediction.max_score}, độ tin cậy: ${esc(dash.prediction.confidence)})`
-                  : `Cần thêm dữ liệu ở phần: <b>${esc(dash.prediction.missing.join(', '))}</b> để dự đoán tổng thể.`
-              }
-            </p>
-            <div class="grid-cards">
-              ${dash.prediction.sections
-                .map(
-                  (s) => `
-                  <div class="card" style="box-shadow:none;background:var(--surface-2)">
-                    <div class="muted">${esc(s.label)}</div>
-                    <div style="font-size:20px;font-weight:700">${s.expected_score} điểm</div>
-                    <div class="muted">Chính xác ${Math.round(s.accuracy * 100)}% · Khoảng ${Math.round(s.low_score)}–${Math.round(s.high_score)}</div>
-                  </div>`,
-                )
-                .join('')}
+    <div class="dash-columns">
+      <section class="card paper-list">
+        <div class="block-header"><h2>Đề thi gần đây</h2><button class="text-link" data-go="exam">Tất cả ${icon('arrow')}</button></div>
+        ${sessions.slice(0, 3).map(({ doc, audio }) => `
+          <div class="paper-row">
+            <div class="paper-icon">${icon('file')}</div>
+            <div class="paper-label">
+              <b>${esc(doc.label)}</b>
+              <span>${doc.question_count} câu đọc${audio ? ` · ${audio.question_count} câu nghe` : ''}</span>
             </div>
-          </div>`
-        : ''
-    }
-
-    <div class="card">
-      <h3>Bắt đầu nhanh</h3>
-      <div class="row" style="margin-top:8px">
-        <button class="btn" data-go="vocab" data-intent="vocab_grid">🗂️ Quét từ vựng che cột</button>
-        <button class="btn" data-go="vocab" data-intent="vocab_quiz">📝 Trắc nghiệm từ vựng</button>
-        <button class="btn" data-go="reader">📖 Đọc & tô màu bài mới</button>
-        <button class="btn" data-go="exam" data-intent="exam_practice">🎯 Luyện từng câu</button>
-        <button class="btn" data-go="exam" data-intent="exam_draw">🎲 Bốc đề ngẫu nhiên</button>
-        <button class="btn" data-go="exam" data-intent="exam_wrong">❌ Ôn câu sai</button>
-        <button class="btn" data-go="media">📰 Báo, Nguồn đọc & AI</button>
-        <button class="btn" data-go="media" data-intent="media_books">📕 Đọc truyện EPUB / TXT</button>
-        <button class="btn" data-go="packs">🧩 Gói ngôn ngữ</button>
-      </div>
+            <div class="row">
+              <button class="btn sm" data-go="exam" data-intent="browse:${esc(doc.id)}">Xem đề</button>
+              ${audio ? `<button class="btn sm" data-go="exam" data-intent="browse:${esc(audio.id)}" aria-label="Nghe ${esc(doc.label)}">${icon('headphones')}</button>` : ''}
+              <button class="btn sm start-mock" data-go="exam" data-intent="mock:${esc(doc.id)}">Thi thử</button>
+            </div>
+          </div>`).join('') || '<p class="muted">Chưa có đề ở cấp độ này.</p>'}
+      </section>
+      <section class="card progress-card">
+        <div class="block-header"><h2>Tiến độ học tập</h2></div>
+        ${progress('Câu đã làm · ' + esc(level), attempts.length, total, 'rose')}
+        ${progress('Từ đã thuộc', dash.vocab_known, dash.vocab_total, 'gold')}
+        ${progress('Bài đã đọc', dash.articles_done, dash.articles_total, 'teal')}
+        <div class="progress-note">${icon('target')} Tỉ lệ đúng ${esc(level)}<strong>${attempts.length ? Math.round(correct * 100 / attempts.length) + '%' : '—'}</strong></div>
+      </section>
     </div>
+    <div class="more-tools row">
+      ${books.some(b => b.id === 'TET') ? '<button class="btn" data-go="vocab" data-intent="vocab_tettei">Goi Tettei N1</button>' : ''}
+      <button class="btn" data-go="vocab" data-intent="vocab_quiz">Trắc nghiệm từ vựng</button>
+      <button class="btn" data-go="vocab" data-intent="vocab_srs">Thẻ đến hạn (${dash.srs_due})</button>
+      <button class="btn" data-go="exam" data-intent="exam_wrong">Ôn câu sai</button>
+      <button class="btn" data-go="media" data-intent="media_books">Đọc EPUB / TXT</button>
+    </div>
+    ${dash.prediction ? `<section class="card">
+      <h3>Dự đoán khả năng đỗ ${esc(level)}</h3>
+      <p class="muted">${dash.prediction.probability === null
+        ? 'Cần luyện thêm các phần ' + esc(dash.prediction.missing.join(', '))
+        : `Xác suất ước tính ${Math.round(dash.prediction.probability * 100)}% · Độ tin cậy ${esc(dash.prediction.confidence)}`}</p>
+      <div class="row">${dash.prediction.sections.map(s => `<span class="badge">${esc(s.label)} · ${s.expected_score} điểm (${Math.round(s.low_score)}–${Math.round(s.high_score)})</span>`).join('')}</div>
+    </section>` : ''}
   `;
 
+  root.querySelectorAll<HTMLElement>('[data-level]').forEach(btn => {
+    btn.onclick = () => {
+      store.selectLevel(btn.dataset.level!);
+      void renderDashboard(root, navigate);
+    };
+  });
   root.querySelectorAll<HTMLElement>('[data-go]').forEach((btn) => {
     btn.addEventListener('click', () => {
       store.subIntent = btn.dataset.intent || '';

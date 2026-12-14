@@ -19,6 +19,7 @@ let showQuizAnswers = false;
 let customText = '';
 let filterPack = 'ALL';
 let filterLevel = '';
+let collectionKey = '';
 let filterStatus: 'all' | 'unread' | 'read' | 'star' = 'all';
 let filterSearch = '';
 let noteTypeFilter = 'all';
@@ -124,9 +125,12 @@ export async function renderReader(root: HTMLElement, navigate?: (r: RouteId) =>
   const allArticles = await api.listArticles(packId);
   const stars = getStarSet(packId);
 
-  // Mặc định lọc cấp độ default_level của gói (ví dụ N2) nếu có bài ở cấp đó, tránh mở thẳng vào N1!
-  if (!filterLevel) {
-    const defLv = pack.manifest.default_level;
+  if (collectionKey !== packId + store.examLevel) {
+    collectionKey = packId + store.examLevel;
+    selectedArticleId = filterSearch = customText = '';
+    filterStatus = 'all';
+    filterPack = 'ALL';
+    const defLv = store.examLevel;
     filterLevel = defLv && allArticles.some((a) => a.level === defLv) ? defLv : 'ALL';
   }
 
@@ -149,9 +153,7 @@ export async function renderReader(root: HTMLElement, navigate?: (r: RouteId) =>
 
   const current: ArticleItem | undefined =
     filtered.find((a) => a.id === selectedArticleId) ||
-    allArticles.find((a) => a.id === selectedArticleId) ||
-    filtered[0] ||
-    allArticles[0];
+    filtered[0];
   if (current) selectedArticleId = current.id;
 
   const curIdx = current ? filtered.findIndex((a) => a.id === current.id) : -1;
@@ -176,8 +178,8 @@ export async function renderReader(root: HTMLElement, navigate?: (r: RouteId) =>
   root.innerHTML = `
     <div class="page-header">
       <div>
-        <h1 class="page-title">Đọc hiểu & Nghe · ${esc(pack.manifest.name)}</h1>
-        <div class="muted">Đã đọc ${doneCount}/${allArticles.length} bài · Bôi đen hoặc bấm từ để tra từ điển · Ẩn bản dịch mặc định để tự luyện</div>
+        <h1 class="page-title">Bài đọc · ${esc(store.examLevel)}</h1>
+        <div class="muted">Đã đọc ${doneCount}/${allArticles.length} bài trong thư viện</div>
       </div>
       <div class="row">
         <button class="btn sm" id="toggle-drawer">${showListDrawer ? 'Ẩn danh sách bài' : `📚 Chọn bài (${filtered.length})`}</button>
@@ -256,9 +258,9 @@ export async function renderReader(root: HTMLElement, navigate?: (r: RouteId) =>
           }
         </div>
 
-        <div class="card" style="margin-bottom:12px">
-          <div class="row" style="margin-bottom:8px">
-            <b>🎧 Nghe bài đọc (bấm từng câu để nghe)</b>
+        <details class="card reader-tools" style="margin-bottom:12px">
+          <summary>Nghe bài đọc và tùy chỉnh chú thích</summary>
+          <div class="row" style="margin:12px 0 8px">
             <span class="spacer"></span>
             <button class="btn sm primary" id="tts-play-all">▶ Nghe cả bài</button>
             <button class="btn sm" id="tts-pause">⏸ Tạm dừng</button>
@@ -285,7 +287,7 @@ export async function renderReader(root: HTMLElement, navigate?: (r: RouteId) =>
                    ${fixedScopeSelectHtml('reader-fixed-scope', fixedScope)}`
             }
           </div>
-        </div>
+        </details>
 
         <div class="card" style="margin-bottom:12px">
           <div class="lang-text" id="reader-content">
@@ -469,7 +471,11 @@ export async function renderReader(root: HTMLElement, navigate?: (r: RouteId) =>
   });
   root.querySelector('#mark-art-done')?.addEventListener('click', async () => {
     if (!current) return;
-    await api.markArticleDone(packId, current.id, 100);
+    const picks = articleQuizPicks[current.id] || {};
+    const score = current.questions.length
+      ? Math.round(100 * current.questions.filter(q=>picks[q.num]===q.answer).length / current.questions.length)
+      : 0;
+    await api.markArticleDone(packId, current.id, score);
     showToast('Đã đánh dấu đã đọc bài này');
     reload();
   });

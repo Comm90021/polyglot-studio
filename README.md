@@ -18,26 +18,44 @@ Dự án hợp nhất kiến trúc và tính năng cốt lõi từ các dự án
 │   └── en/               # Gói Tiếng Anh mẫu (IELTS / B2) — chứng minh tính đa ngôn ngữ
 ├── src-tauri/            # Core Rust (Tauri v2): SQLite, SRS, Exam Engine, PassPredictor, NLP/Highlight
 ├── src/                  # Giao diện TypeScript + Vite responsive (Windows + Android)
-├── content-tools/        # Bộ Importer Python nén dữ liệu từ D:\N2 và D:\JLPT n2 ôn thi -> content.sqlite
+├── content-tools/        # Nhập đề N1, N2, Tettei và bài đọc cho SQLite và web
 └── tests/                # Kiểm thử hợp đồng Pack Contract
 ```
 
-## 3. Chạy thử ngay trên máy (chỉ cần Node + Python)
+## 3. Mở Polyglot Studio
+
+Trên Windows, nhấp đúp `Mo-Polyglot-Studio.bat`. Khi chạy lần đầu cần Node.js và các gói npm. Nếu đã có máy chủ tại [127.0.0.1:1420](http://127.0.0.1:1420/), tệp này chỉ mở lại ứng dụng. Khi chạy bằng dòng lệnh, dùng cùng địa chỉ để trình duyệt đọc đúng tiến độ cũ.
 
 ```powershell
-npm install
-npm run dev
+npm ci
+npm run dev -- --host 127.0.0.1
 ```
 
-Mở `http://localhost:1420` — giao diện Web chạy trực tiếp với đầy đủ 6 module và dữ liệu mẫu của cả `ja` lẫn `en`.
+Chọn **N1** hoặc **N2** ở **Hôm nay** hoặc **Luyện đề**. Ứng dụng nhớ cấp độ đã chọn. Khi luyện nghe N1, một tệp chứa cả nhóm câu. Trình phát tiếp tục chạy khi chọn đáp án rồi chuyển sang câu kế tiếp cùng nhóm. Với các kỳ có lời thoại, nút **Lời thoại** mở trang đầu của kỳ đó trong PDF trên trình duyệt. N2 dùng các tệp đã cắt theo câu.
 
-## 4. Nạp toàn bộ dữ liệu local vào gói Tiếng Nhật (`packs/ja/content.sqlite`)
+Bảng tiến độ đếm từng câu theo kết quả gần nhất và không tính đề dự đoán. Từ vựng và bài đã đọc được tính cho cả gói ngôn ngữ. Để thi thử cả đề, nộp phần đọc rồi chọn **Làm tiếp phần nghe**. Điểm quy đổi theo tỷ lệ trả lời đúng chỉ dùng để tham khảo. Có thể sao lưu tiến độ trong **Gói & Cài đặt** trước khi đổi trình duyệt hoặc địa chỉ.
 
-Repo giữ nguyên tắc **không chứa dữ liệu có bản quyền**. Trên máy của bạn, chạy 1 lệnh Python để gom dữ liệu từ `D:\N2` và `D:\JLPT n2 ôn thi` vào `packs/ja/content.sqlite`:
+## 4. Cập nhật học liệu trên máy
+
+Chạy công cụ Python 3.10+ trong thư mục `polyglot-studio` khi đổi nguồn. Công cụ tự tìm các thư mục cùng cấp và giữ nguyên tệp gốc.
+
+| Nguồn | Nội dung |
+|---|---|
+| `N1/YYYY-MM/exam.json` | Đề N1, đoạn đọc, bản dịch có sẵn, ảnh và audio theo nhóm |
+| `taitei 3000 N1/Tettei_N1_*tu_vung*.md` | Goi Tettei, số thứ tự gốc, ví dụ song ngữ, trắc nghiệm cách đọc và nghĩa |
+| `tai-lieu-on-thi-n2` | Bộ đề N2, đề dự đoán riêng, lời giải, audio, từ vựng và trắc nghiệm |
+| `nihongo-doc-nghe-studio` | Bài đọc từ `data.js` và từ điển nếu có `app-doc-nhat/data/app.db` |
+| `*Script*Nghe*N1*.pdf` | Bản tổng hợp 127 trang đã đối chiếu số trang cho từng kỳ |
 
 ```powershell
-py -3 content-tools\import_all_local.py --reset
+py -3 content-tools\import_all_local.py
+# Nếu py không nhận Python 3.14 đã cài trên máy
+& "$env:LOCALAPPDATA\Programs\Python\Python314\python.exe" content-tools\import_all_local.py
 ```
+
+Có thể chỉ định đường dẫn bằng `--n1-dir`, `--tettei-dir`, `--n2-dir`, `--studio-dir` và `--scripts`. Tùy chọn `--reset` tạo lại cơ sở dữ liệu nội dung từ các nguồn hiện có. Tiến độ nằm riêng. Sau khi nhập xong, tải lại trang.
+
+Dữ liệu tạo trong `packs/ja/content.sqlite` cho Tauri, `packs/ja/web/` cho trình duyệt và `packs/ja/audio/` dùng chung. Git bỏ qua các tệp này. Cả `npm run dev` và `npm run preview` đều đọc kho trên máy. Thư mục `dist/` riêng lẻ chỉ kèm dữ liệu mẫu.
 
 ## 5. Build ứng dụng Native (Rust + Tauri v2)
 

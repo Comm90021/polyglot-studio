@@ -11,6 +11,7 @@ let statusFilter: 'all' | 'unknown' | 'known' | 'unmarked' = 'all';
 let selectedBook = 'ALL';
 let searchText = '';
 let onlyExam = false;
+let showGridTools: boolean | undefined;
 let onlyMultiBook = false;
 let orderBy: 'default' | 'exam' | 'books' | 'random' = 'default';
 let layoutMode: 'card' | 'table' = 'card';
@@ -33,7 +34,7 @@ let quizIdx = 0;
 let quizPicked = new Map<number, number>();
 let quizStats = { done: 0, correct: 0 };
 
-function stopAutoPlay(): void {
+export function stopAutoPlay(): void {
   if (autoPlayTimer !== null) {
     window.clearInterval(autoPlayTimer);
     autoPlayTimer = null;
@@ -53,23 +54,42 @@ export function consumeVocabIntent(): void {
   }
 }
 
+let currentCollection = '';
+
 export async function renderVocab(root: HTMLElement): Promise<void> {
   const pack = store.activePack;
   if (!pack) return;
-  consumeVocabIntent();
   const packId = pack.manifest.id;
-  const books: VocabBook[] = await api.getVocabBooks(packId);
+  const books = await api.getVocabBooks(packId);
+  const context = packId + store.examLevel;
+  if (context !== currentCollection || store.subIntent === 'vocab_tettei') {
+    const tettei = books.some(b => b.id === 'TET');
+    selectedBook = tettei && (store.examLevel === 'N1' || store.subIntent === 'vocab_tettei') ? 'TET' : 'ALL';
+    searchText = '';
+    pageOffset = 0;
+    onlyExam = onlyMultiBook = false;
+    statusFilter = 'all';
+    detailItem = null;
+    activeTab = 'grid';
+    quizQueue = [];
+    quizKind = 'mix';
+    quizSource = selectedBook === 'TET' ? 'books' : 'priority';
+    quizStats = { done: 0, correct: 0 };
+    currentCollection = context;
+    if (store.subIntent === 'vocab_tettei') store.subIntent = '';
+  }
+  consumeVocabIntent();
 
   root.innerHTML = `
     <div class="page-header">
       <div>
         <h1 class="page-title">Từ vựng · ${esc(pack.manifest.name)}</h1>
-        <div class="muted">Quét thẻ/bảng che cột · Trắc nghiệm 4 dạng · Ôn SRS 5 hộp & Sổ tay</div>
+        <div class="muted">Che cột để tự kiểm tra và lưu từ khó vào sổ tay.</div>
       </div>
       <div class="row">
-        <button class="btn ${activeTab === 'grid' ? 'primary' : ''}" id="tab-grid">🗂️ Quét từ vựng</button>
-        <button class="btn ${activeTab === 'quiz' ? 'primary' : ''}" id="tab-quiz">📝 Trắc nghiệm</button>
-        <button class="btn ${activeTab === 'srs' ? 'primary' : ''}" id="tab-srs">🔁 SRS & Sổ tay</button>
+        <button class="btn ${activeTab === 'grid' ? 'primary' : ''}" id="tab-grid">Quét từ</button>
+        <button class="btn ${activeTab === 'quiz' ? 'primary' : ''}" id="tab-quiz">Trắc nghiệm</button>
+        <button class="btn ${activeTab === 'srs' ? 'primary' : ''}" id="tab-srs">SRS & Sổ tay</button>
       </div>
     </div>
     <div id="vocab-body"></div>
@@ -138,9 +158,9 @@ async function renderGridMode(
     <div class="card" style="margin-bottom:12px;display:grid;gap:10px">
       <div class="row">
         <button class="btn sm ${statusFilter === 'all' ? 'primary' : ''}" data-vstatus="all">Tất cả</button>
-        <button class="btn sm ${statusFilter === 'unknown' ? 'danger' : ''}" data-vstatus="unknown">🔴 Từ đỏ (Chưa thuộc)</button>
+        <button class="btn sm ${statusFilter === 'unknown' ? 'danger' : ''}" data-vstatus="unknown">Chưa thuộc</button>
         <button class="btn sm ${statusFilter === 'unmarked' ? 'primary' : ''}" data-vstatus="unmarked">Chưa chấm</button>
-        <button class="btn sm ${statusFilter === 'known' ? 'success' : ''}" data-vstatus="known">✓ Đã thuộc</button>
+        <button class="btn sm ${statusFilter === 'known' ? 'success' : ''}" data-vstatus="known">Đã thuộc</button>
         <span class="spacer"></span>
         <div class="row" style="gap:4px">
           <button class="btn sm ${layoutMode === 'card' ? 'primary' : ''}" data-vlayout="card">Thẻ</button>
@@ -162,6 +182,8 @@ async function renderGridMode(
         </select>
       </div>
 
+      <details class="grid-tools" ${(showGridTools ?? window.innerWidth > 660) ? 'open' : ''}>
+      <summary>Lọc theo nguồn, che cột và tự lướt</summary>
       <div class="row" style="font-size:13px">
         <label class="row" style="gap:5px"><input type="checkbox" id="v-exam" ${onlyExam ? 'checked' : ''}/> Chỉ từ đã ra đề</label>
         <label class="row" style="gap:5px"><input type="checkbox" id="v-multi" ${onlyMultiBook ? 'checked' : ''}/> Có ở ≥ 2 sách</label>
@@ -185,6 +207,7 @@ async function renderGridMode(
         </select>
         <label class="row" style="gap:4px"><input type="checkbox" id="v-auto-voice" ${autoPlayVoice ? 'checked' : ''}/> 🔊 Đọc khi lướt</label>
       </div>
+      </details>
     </div>
 
     <div class="row" style="margin-bottom:10px">
@@ -205,7 +228,7 @@ async function renderGridMode(
             ? `<div class="vocab-cards">
                 ${items
                   .map((it, idx) => {
-                    const numNo = pageOffset + idx + 1;
+                    const numNo = it.id.startsWith('ja-tettei-') ? Number(it.id.split('-').pop()) : pageOffset + idx + 1;
                     const examCnt = (it.exam_refs || []).length;
                     return `
                     <div class="card vocab-card" data-id="${esc(it.id)}">
@@ -229,6 +252,9 @@ async function renderGridMode(
                           maskState.hideMeaning,
                         )}
                       </div>
+                      ${it.id.startsWith('ja-tettei-') ? `<details class="example"><summary>Ví dụ song ngữ</summary>
+                        <div class="lang-text">${esc(it.extra[0])}</div><div class="muted">${esc(it.extra[1])}</div>
+                        <button class="btn sm" data-speak="${esc(it.extra[0])}">Nghe ví dụ</button></details>` : ''}
                       <div class="row">
                         <button class="btn sm danger" data-mark="unknown">✗ Chưa thuộc</button>
                         <button class="btn sm success" data-mark="known">✓ Thuộc</button>
@@ -254,7 +280,7 @@ async function renderGridMode(
                   <tbody>
                     ${items
                       .map((it, idx) => {
-                        const numNo = pageOffset + idx + 1;
+                        const numNo = it.id.startsWith('ja-tettei-') ? Number(it.id.split('-').pop()) : pageOffset + idx + 1;
                         return `
                         <tr data-id="${esc(it.id)}">
                           <td class="muted">${numNo}</td>
@@ -298,7 +324,7 @@ async function renderGridMode(
             ${detailItem.antonyms ? `<div style="margin-bottom:4px"><b>Trái nghĩa:</b> <span class="lang-text" style="font-size:14px">${esc(detailItem.antonyms)}</span></div>` : ''}
             ${detailItem.related ? `<div style="margin-bottom:4px"><b>Liên quan:</b> <span class="lang-text" style="font-size:14px">${esc(detailItem.related)}</span></div>` : ''}
             ${detailItem.usage_note ? `<div style="margin-bottom:4px"><b>Cách dùng:</b> ${esc(detailItem.usage_note)}</div>` : ''}
-            ${detailItem.extra?.length ? `<div class="muted" style="margin-bottom:4px"><b>Nghĩa khác:</b> ${esc(detailItem.extra.join('; '))}</div>` : ''}
+            ${detailItem.extra?.length ? `<div class="muted" style="margin-bottom:4px"><b>${detailItem.id.startsWith('ja-tettei-') ? 'Ví dụ' : 'Nghĩa khác'}</b> ${esc(detailItem.extra.join(' · '))}</div>` : ''}
             ${
               detailItem.sources?.length
                 ? `<div class="muted" style="margin-bottom:4px"><b>Sách:</b> ${detailItem.sources.map((s: any) => `${esc(bookMap.get(s[0]) || s[0])} #${s[1]}`).join(', ')}</div>`
@@ -316,6 +342,8 @@ async function renderGridMode(
 
   const reload = () => void renderGridMode(body, packId, books, etymologyLabel, bcp47);
 
+  const gridTools = body.querySelector<HTMLDetailsElement>('.grid-tools')!;
+  gridTools.ontoggle = () => { showGridTools = gridTools.open; };
   body.querySelectorAll<HTMLElement>('[data-vstatus]').forEach((b) => {
     b.addEventListener('click', () => {
       statusFilter = b.dataset.vstatus as typeof statusFilter;
@@ -331,6 +359,13 @@ async function renderGridMode(
   });
   body.querySelector<HTMLSelectElement>('#v-book')?.addEventListener('change', (e) => {
     selectedBook = (e.target as HTMLSelectElement).value;
+    if (selectedBook === 'TET') {
+      onlyExam = onlyMultiBook = false;
+      quizKind = 'mix';
+    }
+    quizSource = selectedBook === 'ALL' ? 'priority' : 'books';
+    quizQueue = [];
+    detailItem = null;
     pageOffset = 0;
     reload();
   });
@@ -596,7 +631,7 @@ async function renderQuizMode(body: HTMLElement, packId: string, books: VocabBoo
                       — ${esc(current.prompt_meaning)}
                     </div>
                     <div class="row" style="margin-top:10px">
-                      <button class="btn sm success" id="qz-mark-known">✓ Đã thuộc</button>
+                      <button class="btn sm success" id="qz-mark-known">Đã thuộc</button>
                       <button class="btn sm primary" id="qz-add-srs">+ Lưu SRS</button>
                     </div>
                   </div>`

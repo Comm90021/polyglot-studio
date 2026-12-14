@@ -1,6 +1,6 @@
 import type { PackSummary } from './types';
 
-export type RouteId = 'dashboard' | 'vocab' | 'reader' | 'exam' | 'media' | 'packs';
+export type RouteId = 'dashboard' | 'vocab' | 'reader' | 'exam' | 'media' | 'packs' | 'read' | 'listen' | 'talk' | 'library' | 'words';
 
 export interface AppSettings {
   theme: 'light' | 'dark';
@@ -8,6 +8,7 @@ export interface AppSettings {
   aiEndpoint: string;
   aiModel: string;
   aiKey: string;
+  examLevels: Record<string, string>;
 }
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -16,6 +17,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   aiEndpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
   aiModel: 'gemini-2.5-flash',
   aiKey: '',
+  examLevels: {},
 };
 
 function loadSettings(): AppSettings {
@@ -36,6 +38,15 @@ export const store = {
 
   get activePack(): PackSummary | undefined {
     return this.packs.find((p) => p.manifest.id === this.activePackId) || this.packs[0];
+  },
+
+  get examLevel(): string {
+    const manifest = this.activePack?.manifest;
+    return this.settings.examLevels[this.activePackId] || manifest?.default_level || '';
+  },
+
+  selectLevel(level: string) {
+    this.saveSettings({ examLevels: { ...this.settings.examLevels, [this.activePackId]: level } });
   },
 
   setActivePack(id: string) {

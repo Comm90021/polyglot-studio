@@ -1,8 +1,8 @@
-import { api } from '../core/bridge';
+import { api, isTauri } from '../core/bridge';
 import { store } from '../core/store';
 import { esc, showToast } from '../core/ui';
 
-export const APP_VERSION = '0.2.2';
+export const APP_VERSION = '0.3.0';
 const RELEASES_API_URL = 'https://api.github.com/repos/Comm90021/polyglot-studio/releases/tags/latest-dev';
 
 interface ReleaseAssetInfo {
@@ -52,6 +52,12 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
       </div>
     </div>
 
+    ${isTauri()?`<section class="card" style="margin-bottom:16px">
+      <h3>Học liệu riêng · Tiếng Nhật</h3>
+      <p class="muted">Chọn gói Polyglot Study JA (.tar) từ máy để dùng bộ đề N1, sách và hội thoại. Chỉ nhập file do bạn tạo hoặc từ nguồn tin cậy. Cần khoảng 1,5 GB trống. Tiến độ học được lưu riêng.</p>
+      <button class="btn primary" id="load-private">Nhập gói học liệu</button>
+      <span id="private-status" class="muted" role="status"></span>
+    </section>`:''}
     <div class="grid-cards">
       ${store.packs
         .map((p) => {
@@ -65,7 +71,7 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
               </div>
               <div class="lang-text" style="font-size:20px;margin:6px 0">${esc(p.manifest.native_name)}</div>
               <div class="muted">Cấp độ: ${esc(p.manifest.levels.join(', '))}</div>
-              <div class="muted">Dữ liệu: ${p.has_content_db ? 'content.sqlite đầy đủ' : 'sample_seed.json'}</div>
+              <div class="muted">Dữ liệu: ${p.has_content_db ? 'Đã nạp kho học liệu' : 'Dữ liệu mẫu'}</div>
               <div class="row" style="margin-top:12px">
                 <button class="btn ${isActive ? 'success' : 'primary'} sm" data-switch="${esc(p.manifest.id)}">
                   ${isActive ? '✓ Đang sử dụng' : 'Chuyển sang gói này'}
@@ -177,6 +183,20 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
     });
   });
 
+  root.querySelector<HTMLButtonElement>('#load-private')?.addEventListener('click',async (ev)=>{
+    const button=ev.currentTarget as HTMLButtonElement;
+    const status=root.querySelector<HTMLElement>('#private-status')!;
+    button.disabled=true;
+    status.textContent=' Chọn file .tar và chờ xác minh dữ liệu…';
+    try {
+      const count=await api.importLibrary();
+      if(!count) { status.textContent='Đã hủy.';return; }
+      store.setActivePack('ja');store.selectLevel('N1');
+      window.location.reload();
+    }catch(e){status.textContent='Không nhập được. '+String(e);}
+    finally{button.disabled=false;}
+  });
+
   root.querySelector('#upd-check-btn')?.addEventListener('click', async () => {
     checkingUpdate = true;
     updateCheckStatus = '';
@@ -222,6 +242,11 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
     try {
       const json = await api.exportProgressBackup();
       lastBackupJson = json;
+      if(isTauri()){
+        const saved=await api.saveProgressFile(json);
+        showToast(saved?'Đã lưu file tiến độ.':'Đã hủy lưu.');
+        reload();return;
+      }
       const blob = new Blob([json], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -251,16 +276,17 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
 
   const handleImport = async (input: HTMLInputElement, mode: 'merge' | 'replace') => {
     const file = input.files?.[0];
-    if (!file) return;
+    if (!file && !isTauri()) return;
     if (mode === 'replace' && !window.confirm('Khôi phục ghi đè sẽ thay toàn bộ tiến độ hiện tại bằng file này. Tiếp tục?')) {
       input.value = '';
       return;
     }
     try {
-      const text = await file.text();
+      const text = file ? await file.text() : await api.pickProgressFile();
+      if(!text)return;
       const msg = await api.importProgressBackup(text, mode);
       showToast(msg);
-      onPackChange();
+      window.location.reload();
     } catch (err) {
       showToast(`Lỗi khôi phục: ${String(err)}`);
     } finally {
@@ -268,6 +294,10 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
     }
   };
 
+  if(isTauri()) for(const mode of ['merge','replace'] as const){
+    const input=root.querySelector<HTMLInputElement>('#bk-import-'+mode)!;
+    input.addEventListener('click',ev=>{ev.preventDefault();void handleImport(input,mode);});
+  }
   root.querySelector<HTMLInputElement>('#bk-import-merge')?.addEventListener('change', (e) => {
     void handleImport(e.target as HTMLInputElement, 'merge');
   });

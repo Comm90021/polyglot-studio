@@ -75,7 +75,7 @@ def import_n2_vocab(tuvung_js: Path, conn: sqlite3.Connection, tracnghiem_js: Pa
 
     quiz_count = 0
     if tn:
-        conn.execute("DELETE FROM vocab_quizzes")
+        conn.execute("DELETE FROM vocab_quizzes WHERE vocab_id LIKE 'ja-tv-%'")
         batch = []
         for kind in ("doc", "nghia", "dong", "trai"):
             for entry in tn.get(kind, []):

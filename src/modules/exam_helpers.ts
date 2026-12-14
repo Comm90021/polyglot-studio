@@ -1,4 +1,5 @@
 import { api } from '../core/bridge';
+import { store } from '../core/store';
 import {
   PLACEHOLDER_OPTION_TEXT,
   cleanExamTextForSpeech,
@@ -34,6 +35,9 @@ export function renderSingleQuestionHtml(q: ExamQuestion, opts: QuestionRenderOp
   const printed = !isListening || isListeningPrintedOptions(opts.groupNo, q.q_no);
   const showChoiceContent = !opts.hideUnprintedListeningText || printed || opts.revealAnswer;
   const sharedImg = showChoiceContent ? getSharedOptionImg(q.options) : null;
+  const groupRecording = q.audio_ref?.startsWith('audio/n1/');
+  const sourceId = groupRecording ? q.id.split('-q')[0] : opts.examId;
+  const page = store.activePack?.script_pages?.[sourceId];
   const showScript = opts.revealAnswer || Boolean(opts.scriptUnlocked);
 
   return `
@@ -42,7 +46,7 @@ export function renderSingleQuestionHtml(q: ExamQuestion, opts: QuestionRenderOp
         <b>Câu ${esc(q.q_no)}</b>
         ${
           q.audio_ref
-            ? `<button class="btn sm primary" data-audio-play="${esc(q.audio_ref)}" data-audio-target="qaudio-${esc(q.id)}">▶ Nghe câu</button>
+            ? `<button class="btn sm primary" data-audio-play="${esc(q.audio_ref)}" data-audio-target="qaudio-${esc(q.id)}">▶ ${groupRecording ? 'Nghe cả nhóm ' + opts.groupNo : 'Nghe câu'}</button>
                <select class="select" data-speed-for="qaudio-${esc(q.id)}" style="padding:3px 6px;font-size:12px">
                  <option value="0.75" ${opts.audioSpeed === 0.75 ? 'selected' : ''}>0.75x</option>
                  <option value="1" ${opts.audioSpeed === 1 ? 'selected' : ''}>1.0x</option>
@@ -52,6 +56,7 @@ export function renderSingleQuestionHtml(q: ExamQuestion, opts: QuestionRenderOp
               ? `<button class="btn sm" data-qspeak="${esc(q.id)}">🔊 Đọc câu</button>`
               : ''
         }
+        ${page ? `<a class="btn sm" target="_blank" rel="noopener" href="/packs/ja/web/scripts-n1.pdf#page=${page}">Lời thoại · PDF trang ${page}</a>` : ''}
         <span class="spacer"></span>
         ${
           opts.showStarBtn
@@ -61,7 +66,7 @@ export function renderSingleQuestionHtml(q: ExamQuestion, opts: QuestionRenderOp
       </div>
 
       ${
-        q.audio_ref
+        q.audio_ref && !groupRecording
           ? `<div class="exam-audio-bar"><audio class="exam-audio" id="qaudio-${esc(q.id)}" controls preload="none" style="display:none" data-audio-src="${esc(q.audio_ref)}"></audio></div>`
           : ''
       }
@@ -167,12 +172,40 @@ export function renderPassagesAndQuestionsHtml(
     .join('');
 }
 
+// A single recording covers a whole N1 group. Keep the player outside the
+// question DOM so marking an answer or turning a page doesn't restart it.
+export function closeGroupAudio(): void {
+  const dock = document.getElementById('group-audio');
+  dock?.querySelector('audio')?.pause();
+  dock?.remove();
+}
+
+function groupAudio(rel: string, group: string): HTMLAudioElement {
+  let dock = document.getElementById('group-audio');
+  if (dock?.dataset.rel !== rel) {
+    closeGroupAudio();
+    dock = document.createElement('div');
+    dock.className = 'tts-mini-bar card';
+    dock.id = 'group-audio';
+    dock.dataset.rel = rel;
+    dock.innerHTML = `<div class="row"><b>Nghe N1 · ${esc(group)}</b><span class="spacer"></span>
+      <button class="btn sm" aria-label="Đóng trình phát">✕</button></div>
+      <audio controls class="exam-audio"></audio>`;
+    dock.querySelector('button')!.onclick = closeGroupAudio;
+    document.body.append(dock);
+  }
+  return dock!.querySelector('audio')!;
+}
+
 export function hydrateMediaAssets(
   container: HTMLElement,
   packId: string,
   bcp47: string,
   getSpeed: () => number,
 ): void {
+  const current = document.getElementById('group-audio')?.dataset.rel;
+  if (current && !container.querySelector(`[data-audio-play="${CSS.escape(current)}"]`)) closeGroupAudio();
+
   const pauseOtherAudios = (active: HTMLAudioElement) => {
     container.querySelectorAll<HTMLAudioElement>('audio').forEach((a) => {
       if (a !== active && !a.paused) a.pause();
@@ -192,14 +225,17 @@ export function hydrateMediaAssets(
     btn.addEventListener('click', async () => {
       const rel = btn.dataset.audioPlay!;
       const targetId = btn.dataset.audioTarget!;
-      const audio = document.getElementById(targetId) as HTMLAudioElement | null;
+      const audio = rel.startsWith('audio/n1/')
+        ? groupAudio(rel, btn.textContent?.replace('▶ ', '') || '')
+        : document.getElementById(targetId) as HTMLAudioElement | null;
       if (!audio) return;
       try {
         if (!audio.src) {
           audio.src = await api.loadPackAssetUrl(packId, rel);
+          if (!audio.isConnected) return;
         }
         audio.style.display = 'block';
-        audio.playbackRate = getSpeed();
+        audio.playbackRate = Number(container.querySelector<HTMLSelectElement>(`[data-speed-for="${CSS.escape(targetId)}"]`)?.value) || getSpeed();
         pauseOtherAudios(audio);
         await audio.play();
       } catch (err) {
@@ -211,7 +247,10 @@ export function hydrateMediaAssets(
   container.querySelectorAll<HTMLSelectElement>('[data-speed-for]').forEach((sel) => {
     sel.addEventListener('change', () => {
       const sp = Number(sel.value) || 1.0;
-      const audio = document.getElementById(sel.dataset.speedFor!) as HTMLAudioElement | null;
+      const player = document.getElementById('group-audio');
+      const rel = sel.parentElement?.querySelector<HTMLElement>('[data-audio-play]')?.dataset.audioPlay;
+      const audio = player && rel === player.dataset.rel ? player.querySelector('audio')
+        : document.getElementById(sel.dataset.speedFor!) as HTMLAudioElement | null;
       if (audio) audio.playbackRate = sp;
     });
   });

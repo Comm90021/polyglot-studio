@@ -3,6 +3,7 @@ pub mod exam_engine;
 pub mod models;
 pub mod nlp;
 pub mod pack_registry;
+mod private_pack;
 pub mod srs;
 
 use models::*;
@@ -36,7 +37,10 @@ fn open_pack_dbs(
 ) -> Result<(LoadedPack, rusqlite::Connection, rusqlite::Connection), String> {
     let pack = find_pack(state, pack_id)?;
     let cache_dir = state.data_dir.join("pack_cache");
-    let content_path = db::ensure_pack_content_db(&pack.dir, &cache_dir)?;
+    let imported = state.data_dir.join("private-library/ja/content.sqlite");
+    let content_path = if pack_id == "ja" && imported.is_file() {
+        imported
+    } else { db::ensure_pack_content_db(&pack.dir, &cache_dir)? };
     let content = rusqlite::Connection::open_with_flags(
         &content_path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -62,7 +66,7 @@ fn list_packs(state: State<AppState>) -> Result<Vec<PackSummary>, String> {
 #[tauri::command]
 fn get_dashboard(state: State<AppState>, pack_id: String, level: Option<String>) -> Result<DashboardSummary, String> {
     let (pack, content, progress) = open_pack_dbs(&state, &pack_id)?;
-    let today = chrono::Utc::now().date_naive().format("%Y-%m-%d").to_string();
+    let today = chrono::Local::now().date_naive().format("%Y-%m-%d").to_string();
 
     let srs_total: i32 = progress
         .query_row("SELECT COUNT(*) FROM srs_cards WHERE pack_id = ?1", [&pack_id], |r| r.get(0))
@@ -94,7 +98,7 @@ fn get_dashboard(state: State<AppState>, pack_id: String, level: Option<String>)
 
     let target_lv = level.unwrap_or_else(|| pack.summary.manifest.default_level.clone());
     let prediction = pack.summary.blueprint.levels.get(&target_lv).map(|bp| {
-        let ev = db::load_evidence(&progress, &pack_id).unwrap_or_default();
+        let ev = db::load_evidence(&content, &progress, &pack_id, &target_lv).unwrap_or_default();
         exam_engine::predict_pass(bp, &ev)
     });
 
@@ -400,6 +404,7 @@ fn draw_practice_questions(
     state: State<AppState>,
     pack_id: String,
     scope: String,
+    level: Option<String>,
     filter_value: Option<String>,
     search: Option<String>,
     only_unanswered: Option<bool>,
@@ -411,6 +416,7 @@ fn draw_practice_questions(
         &progress,
         &pack_id,
         &scope,
+        level.as_deref(),
         filter_value.as_deref(),
         search.as_deref(),
         only_unanswered.unwrap_or(false),
@@ -539,7 +545,13 @@ fn read_pack_asset(
         return Err("Invalid asset path".into());
     }
     let pack = find_pack(&state, &pack_id)?;
-    let disk_path = pack.dir.join(&clean);
+    if clean.contains(':') || std::path::Path::new(&clean).is_absolute() {
+        return Err("Invalid path".into());
+    }
+    let imported = state.data_dir.join("private-library/ja").join(&clean);
+    let disk_path = if pack_id=="ja" && imported.is_file() {
+        imported
+    } else { pack.dir.join(&clean) };
     if disk_path.is_file() {
         let bytes = std::fs::read(&disk_path)
             .map_err(|e| format!("Failed reading {}: {}", disk_path.display(), e))?;
@@ -597,6 +609,7 @@ async fn fetch_web_bytes(url: String) -> Result<tauri::ipc::Response, String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_tts::init())
         .setup(|app| {
             let data_dir = app
@@ -651,6 +664,9 @@ pub fn run() {
             export_progress_json,
             import_progress_json,
             read_pack_asset,
+            private_pack::import_private_pack,
+            private_pack::save_progress_file,
+            private_pack::pick_progress_file,
             fetch_web_bytes,
         ])
         .run(tauri::generate_context!())
