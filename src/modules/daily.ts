@@ -119,14 +119,14 @@ export async function renderDaily(root:HTMLElement,navigate:(route:RouteId)=>voi
   function link(label:string,ico:Icon,route:RouteId,intent='') {
     return `<button class="ds-tool" data-go="${route}" data-intent="${intent}">${icon(ico)}<span>${label}</span>${icon('right')}</button>`;
   }
-  const bookLinks=`<button data-go="grammar" class="ds-tool">${icon('grammar')}<span>Ngữ pháp N5 – N1<small>Tra cứu và ôn mẫu câu mỗi ngày</small></span>${icon('right')}</button>
-      <button data-shelf="n1" class="ds-tool">${icon('book')}<span>Sách N1<small>${pack.n1.length} bài đọc có lời giải</small></span>${icon('right')}</button>
+  const grammarLink=`<button data-go="grammar" class="ds-tool">${icon('grammar')}<span>Ngữ pháp N5 – N1<small>Tra cứu và ôn mẫu câu mỗi ngày</small></span>${icon('right')}</button>`;
+  const bookLinks=`<button data-shelf="n1" class="ds-tool">${icon('book')}<span>Sách N1<small>${pack.n1.length} bài đọc có lời giải</small></span>${icon('right')}</button>
       <button data-shelf="scene" class="ds-tool">${icon('chat')}<span>Kaiwa theo tình huống<small>${pack.kaiwa.length} bài trong 21 chương</small></span>${icon('right')}</button>
       <button data-shelf="talk" class="ds-tool">${icon('headphones')}<span>Hội thoại có audio<small>${pack.talk.length} bài đóng vai</small></span>${icon('right')}</button>`;
   root.classList.add('ds');
   if(store.route==='library'){
     root.innerHTML=`<div class="ds-head"><h1>Kho học liệu</h1>${levelTabs(['N1','N2'],level)}</div>
-    <div class="ds-library"><section><h2>Sách của tôi</h2>${bookLinks}${link('Bài đọc & từ điển','book','reader')}${link('Báo, EPUB & TXT','news','media')}</section>
+    <div class="ds-library"><section><h2>Sách của tôi</h2>${grammarLink}${bookLinks}${link('Bài đọc & từ điển','book','reader')}${link('Báo, EPUB & TXT','news','media')}</section>
     <section><h2>Luyện thi ${level}</h2>${link('Bộ đề JLPT','file','exam','exam_hub')}${link('Bốc đề thi thử','shuffle','exam','exam_draw')}
     ${link('Ôn câu sai','wrong','exam','exam_wrong')}${link('Đã đánh dấu','star','exam','exam_starred')}</section>
     <section><h2>Ghi nhớ</h2>${link('Từ vựng','cards','vocab','vocab_grid')}${link('Thẻ đến hạn','refresh','vocab','vocab_srs')}
@@ -164,6 +164,7 @@ export async function renderDaily(root:HTMLElement,navigate:(route:RouteId)=>voi
           <span><strong>${titles[t.kind]}</strong><small>${esc(t.title)}</small></span>
           <span class="ds-time">${completed?'Đã học':budget(t.kind)+' phút'}</span>${icon('right')}</button>`;
       }).join('')}</div>
+      <div class="ds-grammar-link">${grammarLink}</div>
       ${revisit.length?`<section class="ds-revisit"><h2>Ôn lại từ buổi trước</h2><p class="ds-note">Câu sai, bài cần gợi ý hoặc đoạn nghe đã lưu</p>
         ${revisit.map((t,i)=>`<button class="ds-tool" data-revisit="${i}">${icon(icons[t.kind])}<span>${esc(t.title)}<small>${esc(t.info)}</small></span>${icon('right')}</button>`).join('')}</section>`:''}</section>
       <aside><section class="ds-week"><header><h2>Tuần này</h2><small>${achieved} hoạt động</small></header>

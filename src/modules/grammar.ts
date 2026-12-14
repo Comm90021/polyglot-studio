@@ -35,7 +35,7 @@ export async function renderGrammar(root:HTMLElement,go:(route:RouteId)=>void) {
     const url=await api.loadPackAssetUrl('ja','web/grammar.json');
     data=grammarDeck(await (await fetch(url)).json());
   }catch{ /* Optional language library */ }
-  const own=read<unknown>(ownDeck,null);
+  const own=data.length?null:read<unknown>(ownDeck,null);
   if(own)try{data=grammarDeck(own);}catch{ /* Keep installed lessons */ }
   if(!root.isConnected)return;
   let current=prefs.id;
@@ -69,7 +69,7 @@ export async function renderGrammar(root:HTMLElement,go:(route:RouteId)=>void) {
   function header(){
     root.innerHTML=`<header class="gr-top"><div><button class="gr-back" data-home>‹ Hôm nay</button>
       <h1>Ngữ pháp <small>JLPT N5 – N1</small></h1></div>
-      <button class="btn" data-import>${icon('tray')}Nhập ngữ pháp</button>
+      <button class="btn" data-import ${data.length?'style="display:none"':''}>${icon('tray')}Nhập ngữ pháp</button>
       <input hidden type="file" accept=".json,application/json" id="gr-file"></header>
       <div id="gr-content"></div>`;
     root.querySelector<HTMLButtonElement>('[data-home]')!.onclick=()=>go('dashboard');
@@ -88,7 +88,7 @@ export async function renderGrammar(root:HTMLElement,go:(route:RouteId)=>void) {
   if(!data.length){
     area.innerHTML=`<section class="card gr-empty">${icon('grammar')}<h2>Thêm sổ ngữ pháp của bạn</h2>
       <p>Chọn <b>Nhập ngữ pháp</b> để mở tệp <b>Ngu-phap-N5-N1.json</b> trên máy.</p>
-      <p>Nếu dùng gói học liệu 0.3.1 có sẵn ngữ pháp, bạn chỉ cần nhập gói .tar một lần.</p>
+      <p>Nếu dùng bản đầy đủ, hãy đóng và mở lại ứng dụng để tải lại thư viện.</p>
       <button class="btn" id="gr-pack">Gói & Cài đặt ${icon('right')}</button></section>`;
     area.querySelector<HTMLButtonElement>('#gr-pack')!.onclick=()=>go('packs');
     return;

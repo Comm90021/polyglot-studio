@@ -1,8 +1,9 @@
 import { api, isTauri } from '../core/bridge';
 import { store } from '../core/store';
+import { dailyAvailable } from './daily';
 import { esc, showToast } from '../core/ui';
 
-export const APP_VERSION = '0.3.1';
+export const APP_VERSION = '0.3.2';
 const RELEASES_API_URL = 'https://api.github.com/repos/Comm90021/polyglot-studio/releases?per_page=30';
 
 interface ReleaseAssetInfo {
@@ -48,11 +49,13 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
     <div class="page-header">
       <div>
         <h1 class="page-title">Gói Ngôn Ngữ & Cài đặt</h1>
-        <div class="muted">Phiên bản <b>v${APP_VERSION}</b> · Thêm ngôn ngữ mới bằng cách nhân bản <code>packs/_template</code> thành <code>packs/&lt;lang&gt;</code></div>
+        <div class="muted">Phiên bản <b>v${APP_VERSION}</b></div>
       </div>
     </div>
 
-    ${isTauri()?`<section class="card" style="margin-bottom:16px">
+    ${dailyAvailable()?`<section class="card" style="margin-bottom:16px"><h3>Học liệu tiếng Nhật có sẵn</h3>
+      <p class="muted">Mở Hôm nay để luyện đọc, nghe, Kaiwa, ôn từ và tra ngữ pháp. Bạn có thể học ngoại tuyến ngay.</p>
+    </section>`:isTauri()?`<section class="card" style="margin-bottom:16px">
       <h3>Học liệu riêng · Tiếng Nhật</h3>
       <p class="muted">Chọn gói Polyglot Study JA (.tar) từ máy để dùng bộ đề N1, sách, ngữ pháp và hội thoại. Chỉ nhập file do bạn tạo hoặc từ nguồn tin cậy. Cần khoảng 1,5 GB trống. Tiến độ học được lưu riêng.</p>
       <button class="btn primary" id="load-private">Nhập gói học liệu</button>
@@ -71,7 +74,7 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
               </div>
               <div class="lang-text" style="font-size:20px;margin:6px 0">${esc(p.manifest.native_name)}</div>
               <div class="muted">Cấp độ: ${esc(p.manifest.levels.join(', '))}</div>
-              <div class="muted">Dữ liệu: ${p.has_content_db ? 'Đã nạp kho học liệu' : 'Dữ liệu mẫu'}</div>
+              <div class="muted">Dữ liệu: ${p.manifest.id==='ja' && dailyAvailable() ? 'Có lịch học và kho bài luyện' : p.has_content_db ? 'Có bộ đề cơ bản' : 'Dữ liệu mẫu'}</div>
               <div class="row" style="margin-top:12px">
                 <button class="btn ${isActive ? 'success' : 'primary'} sm" data-switch="${esc(p.manifest.id)}">
                   ${isActive ? '✓ Đang sử dụng' : 'Chuyển sang gói này'}

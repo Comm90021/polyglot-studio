@@ -111,7 +111,8 @@ pub fn extract_bundled_content_dbs(app: &tauri::AppHandle, packs_root: &Path, da
         if let Ok(res_path) = app.path().resolve(&rel, BaseDirectory::Resource) {
             if let Ok(bytes) = app.fs().read(&res_path) {
                 if !bytes.is_empty() && fs::create_dir_all(&pack_dir).is_ok() {
-                    if fs::write(&target_db, &bytes).is_ok() {
+                    let pending = pack_dir.join("content.new.sqlite");
+                    if fs::write(&pending, &bytes).is_ok() && fs::rename(&pending, &target_db).is_ok() {
                         let _ = fs::write(&stamp_file, stamp);
                     }
                 }

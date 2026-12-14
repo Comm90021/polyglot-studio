@@ -42,6 +42,7 @@ jobs:
         run: cargo test
 
   build-windows:
+    if: github.ref != 'refs/heads/release/android-full-0.3.2'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -90,6 +91,7 @@ jobs:
             dist-win-update/*.bat
 
   build-android:
+    if: github.ref != 'refs/heads/release/android-full-0.3.2'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -191,34 +193,129 @@ jobs:
           make_latest: true
           files: release-assets/*
 
-  grammar-release:
-    needs: [verify, build-windows, build-android]
-    if: github.ref == 'refs/heads/release/grammar-0.3.1' && github.event_name == 'workflow_dispatch'
+  android-full:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/android-full-0.3.2'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Fetch and verify the offline Japanese library
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/android_library.py fetch "$RUNNER_TEMP/study.tar"
+          mkdir -p packs/ja/web
+          tar -xf "$RUNNER_TEMP/study.tar" -C packs/ja web/daily.json web/grammar.json
+      - name: Android prerequisites
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-34" "build-tools;35.0.0" "ndk;27.2.12479018"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          npm ci
+      - name: Build one universal Android release
+        run: |
+          npx tauri android init --ci --skip-targets-install
+          npx tauri android build --apk --target aarch64 x86_64 --ci
+      - name: Embed, align and sign APK with an ephemeral key
+        run: |
+          set -euo pipefail
+          BIN="$ANDROID_HOME/build-tools/35.0.0"
+          mapfile -t apks < <(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk')
+          test "${#apks[@]}" -eq 1
+          python3 tools/android_library.py attach "$RUNNER_TEMP/study.tar" "${apks[0]}"
+          "$BIN/zipalign" -P 16 -f 4 "${apks[0]}" "$RUNNER_TEMP/aligned.apk"
+          rm -f "${apks[0]}"
+          export KEY_PASS="$(openssl rand -hex 24)"
+          echo "::add-mask::$KEY_PASS"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/release.keystore" -alias polyglot -keyalg RSA -keysize 2048 -validity 10000 -storepass:env KEY_PASS -keypass:env KEY_PASS -dname 'CN=Polyglot Studio, O=Comm90021, C=VN'
+          APK=PolyglotStudio-0.3.2-Android-Full.apk
+          "$BIN/apksigner" sign --ks "$RUNNER_TEMP/release.keystore" --ks-key-alias polyglot --ks-pass env:KEY_PASS --key-pass env:KEY_PASS --out "$APK" "$RUNNER_TEMP/aligned.apk"
+          rm -f "$RUNNER_TEMP/aligned.apk" "$RUNNER_TEMP/release.keystore"
+          "$BIN/apksigner" verify --verbose "$APK"
+          "$BIN/zipalign" -c -P 16 4 "$APK"
+          "$BIN/aapt" dump badging "$APK" | grep -E '^(package|native-code|sdkVersion):'
+          python3 tools/android_library.py check "$RUNNER_TEMP/study.tar" "$APK"
+          sha256sum "$APK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-android-full
+          compression-level: 0
+          path: PolyglotStudio-0.3.2-Android-Full.apk
+          retention-days: 2
+          if-no-files-found: error
+
+  offline-test:
+    needs: android-full
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-android-full
+      - name: Prepare Android emulator
+        run: |
+          sudo chmod 666 /dev/kvm
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64"
+          echo no | avdmanager create avd -f -n PolyglotTest -k 'system-images;android-34;google_apis;x86_64' --device pixel_6
+      - name: Test a fresh install without Wi-Fi or mobile data
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/emulator/emulator" -avd PolyglotTest -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 -partition-size 6500 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 240 adb wait-for-device || { tail -60 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb shell input keyevent 82
+          adb shell settings put secure accessibility_enabled 1
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell wm size 1080x2400
+          adb shell wm density 360
+          python3 tools/android_smoke.py PolyglotStudio-0.3.2-Android-Full.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: offline-smoke
+          path: smoke/
+          retention-days: 2
+
+  publish-android:
+    needs: [verify, offline-test]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          path: installers
-      - name: Publish versioned installers
+          name: signed-android-full
+      - name: Publish single-file APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir published
-          mapfile -t setup < <(find installers/polyglot-studio-windows -name '*0.3.1*x64*setup.exe')
-          test "${#setup[@]}" -eq 1
-          cp "${setup[0]}" published/PolyglotStudio-0.3.1-windows-x64-setup.exe
-          cp installers/polyglot-studio-android-apk/PolyglotStudio-arm64-release.apk published/PolyglotStudio-0.3.1-android-arm64.apk
-          cd published
-          sha256sum *.exe *.apk > SHA256SUMS.txt
-          cat > ../notes.md <<'NOTES'
-          ## Polyglot Studio 0.3.1
-          * Ngữ pháp N5–N1 có bộ lọc cấp độ, tra cứu, đánh dấu và thẻ ôn mỗi ngày. Chọn **Ngữ pháp → Nhập ngữ pháp** để mở thư viện .json riêng hoặc nhập gói .tar có sẵn ngữ pháp.
-          * Windows 64-bit và Android ARM64. Bản APK dùng khóa ký tạm. Hãy xuất và kiểm tra file sao lưu trước khi đổi bản cài.
-          * Mở **Gói & Cài đặt → Nhập gói học liệu** để dùng lịch học, sách N1 và Kaiwa từ gói .tar cá nhân. Học liệu riêng được lưu ngoài GitHub.
-          * Chuyển tiến độ giữa hai máy bằng **Xuất sao lưu** và **Nhập & Gộp**.
+          APK=PolyglotStudio-0.3.2-Android-Full.apk
+          cat > notes.md <<'NOTES'
+          **Android · Bản đầy đủ 0.3.2** — Chỉ tải một tệp APK. Cài xong, mở **Hôm nay** để học ngay, kể cả khi ngoại tuyến.
+
+          - Buổi học có Đọc hiểu, Luyện nghe, Kaiwa và Ôn từ.
+          - Ngữ pháp N5–N1 có 842 mẫu. Chọn **Tất cả** để tra cả năm cấp độ.
+          - Đã tích hợp đề và audio N1/N2, sách đọc và hội thoại. Không cần nhập thêm học liệu.
+          - Dùng khóa ký tạm. Trước khi gỡ bản cũ, hãy xuất sao lưu tiến độ và cất ngoài thư mục ứng dụng. Có thể dùng **Nhập & Gộp** để lấy lại tiến độ cũ.
           NOTES
-          gh release create v0.3.1 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title "Polyglot Studio 0.3.1 · Windows & Android" --notes-file ../notes.md *.exe *.apk SHA256SUMS.txt
+          printf '\nSHA-256  `%s`\n' "$(sha256sum "$APK" | cut -d' ' -f1)" >> notes.md
+          gh release create v0.3.2 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'Polyglot Studio 0.3.2 · Android Full' --notes-file notes.md "$APK"
