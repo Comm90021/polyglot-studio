@@ -1,3 +1,4 @@
+import { grammarKey, mergeGrammar } from './grammar';
 import { localDay, mergeJournals } from './daily';
 import { shufflePractice } from './exam_logic';
 import { decodeWebBytes } from './article_extract';
@@ -827,7 +828,7 @@ export const api = {
           key === 'pg_active_pack' ||
           key === 'pg_settings' ||
           key.startsWith('pg_daily_') || key.startsWith('pg_quiz_') ||
-          key === 'pg_book_progress' ||
+          key === 'pg_book_progress' || key === grammarKey ||
           key.startsWith('pg_art_stars_') ||
           key.startsWith('pg_media_read_') ||
           (!isTauri() && key.startsWith('pg_'))
@@ -874,6 +875,7 @@ export const api = {
       for(const [key,val] of Object.entries(clientState)){
         const existing=localStorage.getItem(key);
         if(!existing||typeof val!=='string')continue;
+        if(key===grammarKey)clientState[key]=JSON.stringify(mergeGrammar(JSON.parse(existing),JSON.parse(val)));
         if(key.startsWith('pg_daily_'))clientState[key]=JSON.stringify(mergeJournals(JSON.parse(existing),JSON.parse(val)));
         if(key==='pg_settings' || key==='pg_active_pack')delete clientState[key];
       }

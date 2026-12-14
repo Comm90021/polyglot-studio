@@ -16,6 +16,8 @@ def build(output):
         raise FileExistsError(output)
     meta = json.loads((SOURCE / "web/daily.json").read_text(encoding="utf8"))
     files = ["content.sqlite", "web/daily.json", "web/book-n1.pdf", "web/book-kaiwa.pdf", "web/scripts-n1.pdf"]
+    if (SOURCE / "web/grammar.json").is_file():
+        files.append("web/grammar.json")
     with sqlite3.connect((SOURCE / "content.sqlite").as_uri()+"?mode=ro", uri=True) as db:
         assert db.execute("pragma quick_check").fetchone() == ("ok",)
         available = set(v[0] for v in db.execute("select id from exam_questions"))

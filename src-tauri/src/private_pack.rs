@@ -8,7 +8,7 @@ use tauri_plugin_fs::{FsExt, OpenOptions};
 type ResultOf<T> = Result<T, Box<dyn std::error::Error>>;
 
 fn permitted(name: &str) -> bool {
-    if matches!(name, "content.sqlite" | "web/daily.json" | "web/book-kaiwa.pdf" |
+    if matches!(name, "content.sqlite" | "web/daily.json" | "web/grammar.json" | "web/book-kaiwa.pdf" |
         "web/book-n1.pdf" | "web/scripts-n1.pdf") { return true; }
     name.starts_with("audio/") && !name.contains("..") && name.len() <= 180
         && name.split('/').all(|part| !part.is_empty() && !part.starts_with('.')

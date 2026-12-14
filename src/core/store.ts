@@ -1,6 +1,6 @@
 import type { PackSummary } from './types';
 
-export type RouteId = 'dashboard' | 'vocab' | 'reader' | 'exam' | 'media' | 'packs' | 'read' | 'listen' | 'talk' | 'library' | 'words';
+export type RouteId = 'dashboard' | 'vocab' | 'reader' | 'exam' | 'media' | 'packs' | 'read' | 'listen' | 'talk' | 'library' | 'words' | 'grammar';
 
 export interface AppSettings {
   theme: 'light' | 'dark';

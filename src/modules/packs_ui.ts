@@ -2,8 +2,8 @@ import { api, isTauri } from '../core/bridge';
 import { store } from '../core/store';
 import { esc, showToast } from '../core/ui';
 
-export const APP_VERSION = '0.3.0';
-const RELEASES_API_URL = 'https://api.github.com/repos/Comm90021/polyglot-studio/releases/tags/latest-dev';
+export const APP_VERSION = '0.3.1';
+const RELEASES_API_URL = 'https://api.github.com/repos/Comm90021/polyglot-studio/releases?per_page=30';
 
 interface ReleaseAssetInfo {
   name: string;
@@ -54,7 +54,7 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
 
     ${isTauri()?`<section class="card" style="margin-bottom:16px">
       <h3>Học liệu riêng · Tiếng Nhật</h3>
-      <p class="muted">Chọn gói Polyglot Study JA (.tar) từ máy để dùng bộ đề N1, sách và hội thoại. Chỉ nhập file do bạn tạo hoặc từ nguồn tin cậy. Cần khoảng 1,5 GB trống. Tiến độ học được lưu riêng.</p>
+      <p class="muted">Chọn gói Polyglot Study JA (.tar) từ máy để dùng bộ đề N1, sách, ngữ pháp và hội thoại. Chỉ nhập file do bạn tạo hoặc từ nguồn tin cậy. Cần khoảng 1,5 GB trống. Tiến độ học được lưu riêng.</p>
       <button class="btn primary" id="load-private">Nhập gói học liệu</button>
       <span id="private-status" class="muted" role="status"></span>
     </section>`:''}
@@ -84,13 +84,13 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
 
     <div class="grid-cards">
       <div class="card">
-        <h3>🔄 Cập nhật bản mới (không xóa bản cũ)</h3>
+        <h3>🔄 Cập nhật Polyglot Studio</h3>
         <div class="muted" style="margin-bottom:10px">
-          Đang chạy: <b>Polyglot Studio v${APP_VERSION}</b>. Trên Windows bạn có thể dùng file <code>CapNhat-PolyglotStudio.bat</code> hoặc bản vá <code>win64-update.zip</code> (~15 MB) để cập nhật đè ngay mà giữ nguyên dữ liệu học & gói âm thanh cũ.
+          Đang chạy: <b>Polyglot Studio v${APP_VERSION}</b>. Hãy xuất sao lưu trước khi đổi phiên bản. APK dùng khóa tạm có thể yêu cầu gỡ bản cũ. Giữ bản sao lưu bên ngoài ứng dụng.
         </div>
         <div class="row" style="margin-bottom:10px">
           <button class="btn primary sm" id="upd-check-btn" ${checkingUpdate ? 'disabled' : ''}>${checkingUpdate ? '⏳ Đang kiểm tra...' : '🔍 Kiểm tra bản mới nhất'}</button>
-          <a class="btn sm" href="https://github.com/Comm90021/polyglot-studio/releases/tag/latest-dev" target="_blank" rel="noopener noreferrer">🌐 Mở trang Releases</a>
+          <a class="btn sm" href="https://github.com/Comm90021/polyglot-studio/releases" target="_blank" rel="noopener noreferrer">🌐 Mở trang Releases</a>
         </div>
         ${updateCheckStatus ? `<div style="font-size:13px;margin-bottom:8px">${updateCheckStatus}</div>` : ''}
         ${
@@ -202,10 +202,10 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
     updateCheckStatus = '';
     reload();
     try {
-      const rel = await api.fetchWebJson(RELEASES_API_URL);
-      const rawAssets: Array<{ name: string; browser_download_url: string; size: number }> = Array.isArray(rel?.assets)
-        ? rel.assets
-        : [];
+      type Asset = { name:string; browser_download_url:string; size:number };
+      const releases = await api.fetchWebJson<{draft:boolean; assets:Asset[]}[]>(RELEASES_API_URL);
+      const rawAssets = releases.filter(r=>!r.draft).flatMap(r=>r.assets||[])
+        .filter(a=>/\.(apk|exe|msi|zip)$/i.test(a.name) && /^https:\/\/github\.com\/Comm90021\/polyglot-studio\/releases\/download\//.test(a.browser_download_url));
       const mapped: ReleaseAssetInfo[] = rawAssets.map((a) => ({
         name: String(a.name || ''),
         url: String(a.browser_download_url || ''),
@@ -215,18 +215,11 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
       const versions = mapped.map((a) => a.version).filter(Boolean).sort(compareSemver);
       updateLatestVer = versions[versions.length - 1] || '';
 
-      // Keep latest version assets + APK + standalone updater .bat
-      updateAssets = mapped.filter(
-        (a) =>
-          a.name.endsWith('.bat') ||
-          a.name.endsWith('.apk') ||
-          !a.version ||
-          !updateLatestVer ||
-          a.version === updateLatestVer,
-      );
+      if(!updateLatestVer) throw Error('Chưa tìm thấy bộ cài có số phiên bản.');
+      updateAssets = mapped.filter(a=>a.version===updateLatestVer && compareSemver(a.version,APP_VERSION)>=0);
 
       if (updateLatestVer && compareSemver(updateLatestVer, APP_VERSION) > 0) {
-        updateCheckStatus = `<span class="ok"><b>🎉 Có bản mới v${esc(updateLatestVer)}!</b> Tải file cập nhật bên dưới (không cần xóa bản cũ).</span>`;
+        updateCheckStatus = `<span class="ok"><b>🎉 Có bản mới v${esc(updateLatestVer)}!</b> Sao lưu tiến độ trước khi cài.</span>`;
       } else {
         updateCheckStatus = `<span class="ok">✓ Bạn đang dùng phiên bản mới nhất (v${APP_VERSION}).</span>`;
       }

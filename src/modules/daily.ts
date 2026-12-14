@@ -119,7 +119,8 @@ export async function renderDaily(root:HTMLElement,navigate:(route:RouteId)=>voi
   function link(label:string,ico:Icon,route:RouteId,intent='') {
     return `<button class="ds-tool" data-go="${route}" data-intent="${intent}">${icon(ico)}<span>${label}</span>${icon('right')}</button>`;
   }
-  const bookLinks=`<button data-shelf="n1" class="ds-tool">${icon('book')}<span>Sách N1<small>${pack.n1.length} bài đọc có lời giải</small></span>${icon('right')}</button>
+  const bookLinks=`<button data-go="grammar" class="ds-tool">${icon('grammar')}<span>Ngữ pháp N5 – N1<small>Tra cứu và ôn mẫu câu mỗi ngày</small></span>${icon('right')}</button>
+      <button data-shelf="n1" class="ds-tool">${icon('book')}<span>Sách N1<small>${pack.n1.length} bài đọc có lời giải</small></span>${icon('right')}</button>
       <button data-shelf="scene" class="ds-tool">${icon('chat')}<span>Kaiwa theo tình huống<small>${pack.kaiwa.length} bài trong 21 chương</small></span>${icon('right')}</button>
       <button data-shelf="talk" class="ds-tool">${icon('headphones')}<span>Hội thoại có audio<small>${pack.talk.length} bài đóng vai</small></span>${icon('right')}</button>`;
   root.classList.add('ds');

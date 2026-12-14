@@ -2,6 +2,8 @@ import './styles/tokens.css';
 import './styles/app.css';
 import './styles/studio.css';
 import './styles/daily.css';
+import './styles/grammar.css';
+import { renderGrammar } from './modules/grammar';
 import { prepareDaily, dailyAvailable, renderDaily, releaseDaily } from './modules/daily';
 import { icon, type Icon } from './core/icons';
 import { examLevels } from './core/exam_logic';
@@ -52,6 +54,7 @@ async function renderShell() {
         </button>
         <div class="nav-group">Học tập</div>
         ${(daily ? [...learning, NAV_ITEMS[1], NAV_ITEMS[2]] : NAV_ITEMS.slice(0, -1)).map(navButton).join('')}
+        ${pack?.manifest.id==='ja'?navButton({id:'grammar',label:'Ngữ pháp',short:'Ngữ pháp',icon:'grammar'}):''}
         <div class="nav-group">Ôn tập</div>
         <button class="nav-btn" data-route="vocab" data-intent="vocab_srs">${icon('refresh')} Thẻ ôn tập</button>
         <button class="nav-btn" data-route="exam" data-intent="exam_wrong">${icon('wrong')} Câu sai</button>
@@ -101,6 +104,9 @@ async function renderShell() {
   switch (store.route) {
     case 'dashboard':
       await renderDashboard(viewRoot, navigate);
+      break;
+    case 'grammar':
+      await renderGrammar(viewRoot,navigate);
       break;
     case 'vocab':
       await renderVocab(viewRoot);

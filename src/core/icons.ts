@@ -1,6 +1,7 @@
 import { esc } from './ui';
 
 const symbols = {
+  grammar: '<path d="M3 6h18M12 3v3M6 6c1.5 8 8 13 15 15M18 6C16.5 14 10 19 3 21"/>',
   chat: '<path d="M20 11a7 7 0 0 0-7-7H9a7 7 0 0 0-7 7 7 7 0 0 0 3 5.8L4 21l5-3h4a7 7 0 0 0 7-7Z"/><path d="M7 10h8m-8 3h5"/>',
   mic: '<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/>',
   tray: '<path d="M3 4h7l2 3h9v13H3zM8 11h8m-8 4h5"/>',

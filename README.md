@@ -83,3 +83,11 @@ npm run tauri android build
 ## 7. Cập nhật lên bản mới mà không cần xóa bản cũ
 - **Windows (cập nhật nhanh ~15 MB)**: Tải `CapNhat-PolyglotStudio.bat` (hoặc `PolyglotStudio-<version>-win64-update.zip`) trên GitHub Releases rồi chạy. Script tự tìm thư mục đã cài, thay riêng `polyglot-studio.exe` và giữ nguyên toàn bộ `packs/` lẫn dữ liệu học (`progress.sqlite`). Hoặc chạy trực tiếp file `-setup.exe` mới để cài đè.
 - **Android**: Luôn dùng nút **Xuất sao lưu (`.json`)** trong tab **Gói & Cài đặt** trước khi cập nhật. Để file `.apk` cài đè trực tiếp không cần gỡ bản cũ trên mọi lần build CI, hãy cấu hình 3 GitHub Secrets cố định: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS`.
+
+## Ngữ pháp JLPT N5–N1
+
+Từ thư mục dự án, chạy `python content-tools/import_grammar.py <đường-dẫn-markdown>` để chuyển một tài liệu cá nhân sang `packs/ja/web/grammar.json`. Tệp nguồn dùng tiêu đề cấp hai cho cấp độ, cấp ba cho từng bài và nhãn in đậm cho công thức, cách dùng, ví dụ. Công cụ sử dụng vị trí mục trong từng cấp làm mã bài.
+
+Chép tệp kết quả với tên `Ngu-phap-N5-N1.json` vào thiết bị, mở **Hôm nay → Ngữ pháp → Nhập ngữ pháp**. Có thể dùng `python content-tools/make_private_pack.py <tệp-đích.tar>` sau khi tạo thư viện tiếng Nhật đầy đủ để đóng gói cả ngữ pháp. Giữ tệp cá nhân ngoài Git.
+
+Lọc theo cấp độ, gõ mẫu câu hoặc nghĩa tiếng Việt không dấu, chọn sao để lưu. Mỗi lượt ôn ưu tiên tối đa năm thẻ đến hạn rồi mới đến bài mới. Đánh dấu đã nhớ để hẹn lại sau 1, 3, 7, 14, 30 ngày. **Xuất sao lưu** và **Nhập & Gộp** chuyển dấu sao và lịch ôn giữa hai thiết bị. Nội dung thư viện cần được nhập trên từng máy.

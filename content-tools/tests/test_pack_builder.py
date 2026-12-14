@@ -13,6 +13,7 @@ TOOLS_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TOOLS_DIR))
 
 from export_web import export_web
+from import_grammar import parse as parse_grammar
 from import_n1 import build_n1_papers, import_tettei
 from import_fixed_terms import import_fixed_terms
 from import_n2_exams import normalize_exam_text
@@ -21,6 +22,16 @@ from pack_builder import ROOT_DIR, SCHEMA_PATH, clean_studio_markers, extract_as
 
 
 class PackBuilderTest(unittest.TestCase):
+    def test_grammar_uses_order_and_preserves_wrapped_headings(self):
+        block = "## N1\n**Số mục: 2**\n"
+        sample = "### G1.  例（れい）: Ví\ndụ\n\n**Công thức:** N\n**Cách dùng:** dùng thử\n**Ví dụ:** 例\n---\n"
+        entries = parse_grammar(block + sample * 2)["entries"]
+        self.assertEqual([e["id"] for e in entries], ["N1-001", "N1-002"])
+        self.assertEqual(entries[1]["meaning"], "Ví dụ")
+        self.assertEqual(entries[1]["sections"][-1], ["Ví dụ", "例"])
+        with self.assertRaises(ValueError):
+            parse_grammar(block + sample)
+
     def test_extract_assigned_json_and_clean_markers(self) -> None:
         raw = 'window.N2DATA = window.N2DATA || {};\nwindow.N2DATA["k"] = {"a": 1, "b": "ok"};'
         self.assertEqual(extract_assigned_json(raw), {"a": 1, "b": "ok"})

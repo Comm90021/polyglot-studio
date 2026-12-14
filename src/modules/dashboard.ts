@@ -60,6 +60,7 @@ export async function renderDashboard(root: HTMLElement, navigate: (r: RouteId) 
     </section>
     <h2 class="dash-title">Học nhanh</h2>
     <div class="study-grid">
+      ${id==='ja'?action('grammar','teal','Ngữ pháp','N5 – N1 · Ôn mẫu câu','grammar'):''}
       ${action('cards', 'rose', 'Từ vựng', number(dash.vocab_total) + ' mục từ', 'vocab', 'vocab_grid')}
       ${action('book', 'teal', 'Đọc hiểu', number(dash.articles_total) + ' bài đọc', 'reader')}
       ${action('headphones', 'gold', 'Luyện nghe', number(sessions.reduce((n, s) => n + (s.audio?.question_count || 0), 0)) + ' câu nghe', 'exam', 'exam_listen')}
