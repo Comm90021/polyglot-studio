@@ -194,7 +194,7 @@ jobs:
           files: release-assets/*
 
   android-full:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/android-full-0.3.2'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/android-full-0.3.2' && vars.REBUILD_ANDROID_032 == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -261,9 +261,10 @@ jobs:
           if-no-files-found: error
 
   offline-test:
-    needs: android-full
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/android-full-0.3.2'
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
     timeout-minutes: 25
     steps:
@@ -271,6 +272,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: signed-android-full
+          github-token: ${{ github.token }}
+          run-id: 49338408864
+      - name: Verify original signed build from d05a4e8
+        run: echo '4691dd2b13168d376686517be188d58a32ddf2805d1b06e29f58e8a565bef3be  PolyglotStudio-0.3.2-Android-Full.apk' | sha256sum -c -
       - name: Prepare Android emulator
         run: |
           sudo setfacl -m u:"$USER":rw /dev/kvm || sudo chown "$USER" /dev/kvm
@@ -280,14 +285,28 @@ jobs:
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64"
-          echo no | avdmanager create avd -f -n PolyglotTest -k 'system-images;android-34;google_apis;x86_64' --device pixel_6
+          mkdir -p "$HOME/.android/avd"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo no | avdmanager create avd -f -n polyglot -k 'system-images;android-34;google_apis;x86_64' -p "$ANDROID_AVD_HOME/polyglot.avd" --device pixel_6
+          test -s "$ANDROID_AVD_HOME/polyglot.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/polyglot.avd\ntarget=android-34\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/polyglot.ini"
+          echo 'disk.dataPartition.size=6G' >> "$ANDROID_AVD_HOME/polyglot.avd/config.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds
       - name: Test a fresh install without Wi-Fi or mobile data
         run: |
           set -euo pipefail
-          "$ANDROID_HOME/emulator/emulator" -avd PolyglotTest -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 -partition-size 6500 > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          trap 'adb emu kill || true' EXIT
-          timeout 240 adb wait-for-device || { tail -60 "$RUNNER_TEMP/emulator.log"; exit 1; }
-          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd polyglot -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 -partition-size 6500 -no-metrics -no-snapshot-save > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          trap 'tail -55 "$RUNNER_TEMP/emulator.log"; adb emu kill || true' EXIT
+          for step in {1..110}; do
+            kill -0 "$pid" || exit 1
+            if adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            sleep 2
+          done
+          adb shell getprop sys.boot_completed | grep -q 1
+          adb shell df /data
           adb shell input keyevent 82
           adb shell settings put secure accessibility_enabled 1
           adb shell settings put global window_animation_scale 0
@@ -306,11 +325,16 @@ jobs:
     needs: [verify, offline-test]
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: signed-android-full
+          github-token: ${{ github.token }}
+          run-id: 49338408864
+      - name: Verify original signed build from d05a4e8
+        run: echo '4691dd2b13168d376686517be188d58a32ddf2805d1b06e29f58e8a565bef3be  PolyglotStudio-0.3.2-Android-Full.apk' | sha256sum -c -
       - name: Publish single-file APK
         env:
           GH_TOKEN: ${{ github.token }}
@@ -326,4 +350,4 @@ jobs:
           - Dùng khóa ký tạm. Trước khi gỡ bản cũ, hãy xuất sao lưu tiến độ và cất ngoài thư mục ứng dụng. Có thể dùng **Nhập & Gộp** để lấy lại tiến độ cũ.
           NOTES
           printf '\nSHA-256  `%s`\n' "$(sha256sum "$APK" | cut -d' ' -f1)" >> notes.md
-          gh release create v0.3.2 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'Polyglot Studio 0.3.2 · Android Full' --notes-file notes.md "$APK"
+          gh release create v0.3.2 --repo "$GITHUB_REPOSITORY" --target "d05a4e8dd093f5fbe31937f5a5e2a29f5c4f0a96" --prerelease --title 'Polyglot Studio 0.3.2 · Android Full' --notes-file notes.md "$APK"
