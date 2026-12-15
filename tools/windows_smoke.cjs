@@ -17,16 +17,22 @@ async function test() {
   server.close();
   const install=process.argv[2];
   const app=spawn(path.join(install,'polyglot-studio.exe'),[],{
-    cwd:install, windowsHide:true,
+    cwd:install, windowsHide:false,
     env:{...process.env, WEBVIEW2_USER_DATA_FOLDER:path.join(process.env.RUNNER_TEMP,'fresh-profile'),
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-address=127.0.0.1 --remote-debugging-port='+port+' --no-first-run --disable-background-networking'}
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port='+port+' --no-first-run --disable-background-networking --disable-gpu --force-renderer-accessibility'}
   });
   let browser, page;
   const screenshot = name=>page.screenshot({path:'win-smoke/'+name+'.png', timeout:12000});
   try {
     let last;
+    console.log('Testing installed app', app.pid, 'port', port);
     for(let n=0;n<90;n++) {
       if(app.exitCode!==null)throw Error('Test installation exited with code '+app.exitCode);
+      if(n===12 || n===40) {
+        require('node:child_process').execFileSync('powershell.exe',['-NoProfile','-Command',
+          "Get-Process -Name polyglot-studio,msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Id,Name,MainWindowTitle,Responding; Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | ForEach-Object { if ($_.CommandLine -match '--remote-debugging-port=(\\d+)'){Write-Output $Matches[0]} }; Get-ChildItem -LiteralPath $env:APPDATA\\com.comm90021.polyglotstudio -ErrorAction SilentlyContinue | Select-Object Name,Length; exit 0"
+        ],{stdio:'inherit',windowsHide:true});
+      }
       try{
         browser=await chromium.connectOverCDP('http://127.0.0.1:'+port,{timeout:1800});break;
       }catch(e){last=e;await delay(800)}

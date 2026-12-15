@@ -335,7 +335,7 @@ jobs:
 
   windows-full:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/windows-full-0.3.2'
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 55
     permissions:
       contents: read
@@ -391,11 +391,14 @@ jobs:
           github-token: ${{ github.token }}
       - name: Install into a fresh directory and check every installed file
         timeout-minutes: 12
+        env:
+          RETEST_RUN: ${{ inputs.retest_run }}
         run: |
           $ErrorActionPreference = 'Stop'
           $appDir = Join-Path $env:RUNNER_TEMP 'PolyglotTest'
           if (Test-Path -LiteralPath $appDir) { throw 'Existing destination' }
           $setup = (Resolve-Path -LiteralPath $env:INSTALLER).Path
+          if ($env:RETEST_RUN -and (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne 'e96c7e392a36cbd1621da4fea56e098710107b4da0cf9a488f7130d72c8109ed') { throw 'Unexpected installer for retest' }
           $job = Start-Process -FilePath $setup -ArgumentList "/S /D=$appDir" -WindowStyle Hidden -PassThru
           if (!$job.WaitForExit(540000) -or $job.ExitCode -ne 0) { throw "Setup exit code $($job.ExitCode)" }
           python tools/windows_offline.py verify $appDir study-hashes.json
@@ -405,6 +408,7 @@ jobs:
           $env:NODE_PATH = Join-Path $env:RUNNER_TEMP 'ui-tests/node_modules'
           npm install --prefix "$env:RUNNER_TEMP/ui-tests" --ignore-scripts --no-audit --no-fund playwright-core@1.55.0
           if ($LASTEXITCODE -ne 0) { throw 'Failed to install UI test driver' }
+          Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\*' -ErrorAction SilentlyContinue | Select-Object name,pv | Format-Table
           node tools/windows_smoke.cjs (Join-Path $env:RUNNER_TEMP 'PolyglotTest')
       - uses: actions/upload-artifact@v4
         if: always()
