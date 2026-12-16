@@ -1,7 +1,7 @@
-"""Attach the verified offline library directly to an unsigned Android APK."""
-from concurrent.futures import ThreadPoolExecutor
+"""Fetch, verify and attach the offline Japanese library from the pinned v0.3.2 Android APK."""
 from hashlib import sha256, file_digest
 import argparse
+import io
 import json
 import os
 from pathlib import Path
@@ -10,59 +10,94 @@ import sqlite3
 import subprocess
 import tarfile
 import tempfile
-import time
 import zipfile
 
-DIGEST = "c85cdbd945c3b3d1b1ad04b311302e9b590ce874b41a65c358c1e71b60186c7e"
+SOURCE_APK_URL = "https://github.com/Comm90021/polyglot-studio/releases/download/v0.3.2/PolyglotStudio-0.3.2-Android-Full.apk"
+SOURCE_APK_SHA = "4691dd2b13168d376686517be188d58a32ddf2805d1b06e29f58e8a565bef3be"
+MANIFEST_SHA = "a34040fbba7a6a0c7ff88787edd12ea10877504c1d3d1f7640099a3acd5b7dde"
+COUNT = 2139
 PREFIX = "assets/packs/ja/"
-INPUT = "repos/Comm90021/polyglot-studio/releases/481895198/assets?per_page=100"
-PARTS = [f"study-{i:03d}.bin" for i in range(56)]
+MTIME = 1765670400
+
+
+class _Hashing:
+    """File-like wrapper that computes sha256 of everything read through it."""
+
+    def __init__(self, fileobj):
+        self.fileobj = fileobj
+        self.digest = sha256()
+
+    def read(self, size=-1):
+        data = self.fileobj.read(size)
+        self.digest.update(data)
+        return data
+
+
+def download(url, dest):
+    subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location",
+                    "--proto", "=https", "--proto-redir", "=https", "--retry", "4",
+                    "--output", str(dest), url], check=True)
 
 
 def fetch(output):
-    """Only the short-lived draft with checksummed build inputs is used here."""
-    for _ in range(80):
-        response = subprocess.run(["gh", "api", INPUT], stdout=subprocess.PIPE)
-        if response.returncode == 0:
-            items = {r["name"]: r for r in json.loads(response.stdout) if r["state"] == "uploaded"}
-            if set(items) == set(PARTS):
-                break
-        time.sleep(12)
-    else:
-        raise RuntimeError("Incomplete build inputs")
+    """Download the pinned v0.3.2 APK, verify it, and write its offline library to a tar at output.
 
-    def get(name):
-        item = items[name]
-        path = folder / name
-        for _ in range(4):
-            with path.open("wb") as dest:
-                r = subprocess.run(["curl", "-fsSL", "--proto", "=https", "--proto-redir", "=https",
-                                    "--connect-timeout", "15", "--max-time", "100", "-H", "Accept: application/octet-stream",
-                                    "-H", "Authorization: Bearer " + os.environ["GH_TOKEN"],
-                                    f"https://api.github.com/repos/Comm90021/polyglot-studio/releases/assets/{item['id']}"], stdout=dest)
-            if not r.returncode and "sha256:" + sha256(path.read_bytes()).hexdigest() == item["digest"]:
-                return path
-            time.sleep(2)
-        raise RuntimeError(name)
-
-    with tempfile.TemporaryDirectory() as temp, output.open("wb") as dest:
-        folder = Path(temp)
-        with ThreadPoolExecutor(5) as pool:
-            for path in pool.map(get, PARTS):
-                with path.open("rb") as source:
-                    shutil.copyfileobj(source, dest, length=1024*1024)
-                path.unlink()
+    Only the lesson assets (content.sqlite, web/, audio/) are kept, plus a checksums.json
+    member. The temporary APK is deleted afterwards and the tar is checked with validate().
+    """
+    output = Path(output)
+    fd, apk_name = tempfile.mkstemp(dir=output.parent, suffix=".apk")
+    os.close(fd)
+    apk = Path(apk_name)
+    try:
+        download(SOURCE_APK_URL, apk)
+        with apk.open("rb") as src:
+            if file_digest(src, "sha256").hexdigest() != SOURCE_APK_SHA:
+                raise ValueError("Unverified Android source")
+        hashes = {}
+        with zipfile.ZipFile(apk) as app, tarfile.open(output, "w") as tar:
+            for entry in app.infolist():
+                if entry.is_dir() or not entry.filename.startswith(PREFIX):
+                    continue
+                name = entry.filename[len(PREFIX):]
+                if name != "content.sqlite" and not name.startswith(("web/", "audio/")):
+                    continue
+                if "\\" in name or ":" in name or ".." in name or name.startswith("/") or name in hashes:
+                    raise ValueError(name)
+                info = tarfile.TarInfo(name)
+                info.size = entry.file_size
+                info.mtime = MTIME
+                info.mode = 0o644
+                with app.open(entry) as src:
+                    stream = _Hashing(src)
+                    tar.addfile(info, stream)
+                hashes[name] = stream.digest.hexdigest()
+            data = json.dumps(hashes, sort_keys=True).encode()
+            info = tarfile.TarInfo("checksums.json")
+            info.size = len(data)
+            info.mtime = MTIME
+            info.mode = 0o644
+            tar.addfile(info, io.BytesIO(data))
+    finally:
+        apk.unlink(missing_ok=True)
     validate(output)
 
 
 def validate(path):
-    with path.open("rb") as src:
-        if file_digest(src, "sha256").hexdigest() != DIGEST:
-            raise ValueError("Unexpected study pack")
+    """Check the study tar against the pinned manifest and return its {name: sha256} mapping."""
+    path = Path(path)
     with tarfile.open(path, "r:") as source:
         hashes = json.load(source.extractfile("checksums.json"))
-        assert len(hashes) == 2139
+        assert len(hashes) == COUNT
         assert set(source.getnames()) == set(hashes) | {"checksums.json"}
+        if sha256(json.dumps(hashes, sort_keys=True, separators=(",", ":")).encode()).hexdigest() != MANIFEST_SHA:
+            raise ValueError("Unexpected study pack")
+        for name, expected in hashes.items():
+            member = source.getmember(name)
+            assert member.isfile()
+            with source.extractfile(member) as src:
+                if file_digest(src, "sha256").hexdigest() != expected:
+                    raise ValueError("Corrupt study file: " + name)
     return hashes
 
 
