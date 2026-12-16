@@ -10,6 +10,10 @@ type ResultOf<T> = Result<T, Box<dyn std::error::Error>>;
 fn permitted(name: &str) -> bool {
     if matches!(name, "content.sqlite" | "web/daily.json" | "web/grammar.json" | "web/book-kaiwa.pdf" |
         "web/book-n1.pdf" | "web/scripts-n1.pdf") { return true; }
+    if let Some(stem) = name.strip_prefix("web/vocab/").and_then(|s| s.strip_suffix(".json")) {
+        return name.len() <= 80 && !stem.is_empty()
+            && stem.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-');
+    }
     name.starts_with("audio/") && !name.contains("..") && name.len() <= 180
         && name.split('/').all(|part| !part.is_empty() && !part.starts_with('.')
             && !part.ends_with('.') && part.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)))
@@ -109,8 +113,8 @@ mod tests {
     use super::*;
     #[test]
     fn only_content_paths() {
-        for s in ["audio/n1/2024-07/audio/mondai_1.mp3","web/daily.json","content.sqlite"]{assert!(permitted(s));}
-        for s in ["../progress.sqlite","audio/../p.mp3","audio//a.png","audio/C:\\x.mp3","web/a.html","progress.sqlite"]{assert!(!permitted(s));}
+        for s in ["web/vocab/index.json","web/vocab/egg-n1.json","audio/n1/2024-07/audio/mondai_1.mp3","web/daily.json","content.sqlite"]{assert!(permitted(s));}
+        for s in ["web/vocab/.json","web/vocab/../a.json","web/vocab/A.json","../progress.sqlite","audio/../p.mp3","audio//a.png","audio/C:\\x.mp3","web/a.html","progress.sqlite"]{assert!(!permitted(s));}
     }
 }
 

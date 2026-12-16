@@ -18,6 +18,7 @@ def build(output):
     files = ["content.sqlite", "web/daily.json", "web/book-n1.pdf", "web/book-kaiwa.pdf", "web/scripts-n1.pdf"]
     if (SOURCE / "web/grammar.json").is_file():
         files.append("web/grammar.json")
+    files.extend(sorted(p.relative_to(SOURCE).as_posix() for p in (SOURCE / "web/vocab").glob("*.json") if p.is_file()))
     with sqlite3.connect((SOURCE / "content.sqlite").as_uri()+"?mode=ro", uri=True) as db:
         assert db.execute("pragma quick_check").fetchone() == ("ok",)
         available = set(v[0] for v in db.execute("select id from exam_questions"))
@@ -38,6 +39,11 @@ def build(output):
             path = SOURCE / name
             if path.is_symlink() or not path.resolve().is_relative_to(SOURCE.resolve()):
                 raise ValueError(name)
+            # The private library only permits lowercase vocabulary filenames.
+            if name.startswith("web/vocab/"):
+                name = name.lower()
+                if name in hashes:
+                    raise ValueError(name)
             header = tarfile.TarInfo(name)
             header.size = path.stat().st_size
             with path.open("rb") as stream:

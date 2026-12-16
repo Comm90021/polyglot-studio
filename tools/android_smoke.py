@@ -57,10 +57,21 @@ try:
     adb("shell", "svc", "data", "disable")
     print(adb("install", "-r", sys.argv[1], timeout=300).decode(), flush=True)
     adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity", timeout=80)
-    home = wait_for("Buổi học", "01-today", 60)
+    home = wait_for("Nhiệm vụ ngày", "01-today", 60)
+    for title in ("Hôm nay", "Từ vựng", "Ngữ pháp", "Luyện đề", "Thêm"):
+        assert any(title in t for t, _ in home), title
+    # The four daily activities now follow the vocabulary hub.
+    for _ in range(5):
+        if all(any(title in t for t, _ in home) for title in ("Đọc hiểu", "Luyện nghe", "Kaiwa", "Ôn từ")):
+            break
+        adb("shell", "input", "swipe", "540", "1740", "540", "1060", "450")
+        time.sleep(1)
+        home = screen()
     for title in ("Đọc hiểu", "Luyện nghe", "Kaiwa", "Ôn từ"):
         assert any(title in t for t, _ in home), title
-    tap(home, "Kho")
+    tap(home, "Thêm")
+    drawer = wait_for("Kho học liệu", "01-drawer")
+    tap(drawer, "Kho học liệu")
     shelf = wait_for("Ngữ pháp N5", "02-library")
     tap(shelf, "Ngữ pháp N5")
     grammar = wait_for("Tất cả", "03-grammar")

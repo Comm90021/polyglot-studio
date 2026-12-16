@@ -3,6 +3,10 @@ import './styles/app.css';
 import './styles/studio.css';
 import './styles/daily.css';
 import './styles/grammar.css';
+import './styles/learn.css';
+import { renderPath } from './modules/vocab_path';
+import { releaseSession } from './modules/vocab_session';
+import { initJoy } from './modules/vui';
 import { renderGrammar } from './modules/grammar';
 import { prepareDaily, dailyAvailable, renderDaily, releaseDaily } from './modules/daily';
 import { icon, type Icon } from './core/icons';
@@ -37,12 +41,17 @@ async function renderShell() {
       ${icon(n.icon)}${n.label}
     </button>`;
   const daily = pack?.manifest.id === 'ja' && dailyAvailable();
-  const learning: typeof NAV_ITEMS = daily ? [
-    NAV_ITEMS[0], {id:'read', label:'Đọc hiểu',short:'Đọc',icon:'book'},
+  const ja=pack?.manifest.id==='ja';
+  const grammar:typeof NAV_ITEMS[number]={id:'grammar',label:'Ngữ pháp',short:'Ngữ pháp',icon:'grammar'};
+  const extras: typeof NAV_ITEMS = daily ? [
+    {id:'read', label:'Đọc hiểu',short:'Đọc',icon:'book'},
     {id:'listen',label:'Luyện nghe',short:'Nghe',icon:'headphones'},
     {id:'talk',label:'Kaiwa',short:'Kaiwa',icon:'chat'},
     {id:'library',label:'Kho học liệu',short:'Kho',icon:'tray'},
-  ] : NAV_ITEMS;
+  ] : [NAV_ITEMS[3]];
+  const learning=ja?[NAV_ITEMS[0],NAV_ITEMS[2],grammar,...extras.slice(0,3),NAV_ITEMS[1],...extras.slice(3),NAV_ITEMS[4]]:NAV_ITEMS.slice(0,-1);
+  const mobile=ja?[NAV_ITEMS[0],NAV_ITEMS[2],grammar,NAV_ITEMS[1]]:NAV_ITEMS;
+  const errors=`<button class="nav-btn" data-route="vocab" data-intent="book">${icon('wrong')} Sổ lỗi</button>`;
   const dark = store.settings.theme === 'dark';
   app.innerHTML = `
     <div class="shell">
@@ -53,10 +62,10 @@ async function renderShell() {
           ${esc(pack?.manifest.name.split(' (')[0] || 'Chọn gói')}${icon('down')}
         </button>
         <div class="nav-group">Học tập</div>
-        ${(daily ? [...learning, NAV_ITEMS[1], NAV_ITEMS[2]] : NAV_ITEMS.slice(0, -1)).map(navButton).join('')}
-        ${pack?.manifest.id==='ja'?navButton({id:'grammar',label:'Ngữ pháp',short:'Ngữ pháp',icon:'grammar'}):''}
+        ${learning.map(navButton).join('')}
         <div class="nav-group">Ôn tập</div>
-        <button class="nav-btn" data-route="vocab" data-intent="vocab_srs">${icon('refresh')} Thẻ ôn tập</button>
+        <button class="nav-btn" data-route="vocab" data-intent="${ja?'due':'vocab_srs'}">${icon('refresh')} ${ja?'Ôn từ đến hạn':'Thẻ ôn tập'}</button>
+        ${ja?errors:''}
         <button class="nav-btn" data-route="exam" data-intent="exam_wrong">${icon('wrong')} Câu sai</button>
         <button class="nav-btn" data-route="exam" data-intent="exam_starred">${icon('star')} Đã đánh dấu</button>
         <div class="sidebar-footer">
@@ -67,12 +76,17 @@ async function renderShell() {
       <main class="main" id="view-root">Đang tải...</main>
     </div>
     <nav class="mobile-nav">
-      ${learning.map(n => `<button class="${store.route === n.id ? 'active' : ''}" data-route="${n.id}">${icon(n.icon)}${n.short}</button>`).join('')}
+      ${mobile.map(n => `<button class="${store.route === n.id ? 'active' : ''}" data-route="${n.id}">${icon(n.icon)}${n.short}</button>`).join('')}
+      ${ja?`<button id="more" class="${mobile.some(n=>n.id===store.route)?'':'active'}">${icon('tray')}Thêm</button>`:''}
     </nav>
+    <dialog class="more-drawer"><form method="dialog"><b>Thêm</b><button class="btn">Đóng</button></form>
+      ${[...extras,NAV_ITEMS[4]].map(navButton).join('')}${errors}${navButton(NAV_ITEMS[5])}</dialog>
   `;
 
+  app.querySelector('#more')?.addEventListener('click',()=>app.querySelector('dialog')!.showModal());
   const navigate = (route: RouteId) => {
     releaseDaily();
+    releaseSession();
     if (store.route === 'exam') cleanupExamTimersAndAudio();
     if (store.route === 'vocab') stopAutoPlay();
     if (route === 'exam' && !store.subIntent) {
@@ -109,7 +123,8 @@ async function renderShell() {
       await renderGrammar(viewRoot,navigate);
       break;
     case 'vocab':
-      await renderVocab(viewRoot);
+      if(ja)await renderPath(viewRoot,navigate);
+      else await renderVocab(viewRoot);
       break;
     case 'reader':
       await renderReader(viewRoot, navigate);
@@ -127,6 +142,7 @@ async function renderShell() {
 }
 
 async function bootstrap() {
+  initJoy();
   store.applyTheme();
   store.packs = await api.listPacks();
   if (store.packs.some(p=>p.manifest.id==='ja')) await prepareDaily();
@@ -139,6 +155,13 @@ async function bootstrap() {
     if (store.activePackId==='ja' && dailyAvailable() && !store.settings.examLevels.ja) store.selectLevel('N1');
     const levels = examLevels(await api.listExams(store.activePackId));
     if (levels.length && !levels.includes(store.examLevel)) store.selectLevel(levels[0]);
+  }
+  const params=new URLSearchParams(location.search);
+  const route=params.get('route');
+  if(route&&['dashboard','vocab','exam','media','reader','packs',...(store.activePackId==='ja'?['grammar',...(dailyAvailable()?['read','listen','talk','words','library']:[])]:[])].includes(route)){
+    store.route=route as RouteId;
+    const lesson=params.get('lesson');
+    if(route==='vocab'&&lesson&&/^[a-zA-Z0-9-]+$/.test(lesson))store.subIntent='lesson:'+lesson;
   }
   await renderShell();
 }

@@ -1,8 +1,10 @@
-import { grammarKey, mergeGrammar } from './grammar';
-import { localDay, mergeJournals } from './daily';
-import { shufflePractice } from './exam_logic';
-import { decodeWebBytes } from './article_extract';
-import { tokenizeWithFixedTerms } from './fixed_matcher';
+import { keys, mergeClientState, readStudy } from './hoc/backup.ts';
+import { flush } from './hoc/progress.ts';
+import { grammarKey, mergeGrammar } from './grammar.ts';
+import { localDay, mergeJournals } from './daily.ts';
+import { shufflePractice } from './exam_logic.ts';
+import { decodeWebBytes } from './article_extract.ts';
+import { tokenizeWithFixedTerms } from './fixed_matcher.ts';
 import type {
   ArticleItem,
   DashboardSummary,
@@ -819,13 +821,14 @@ export const api = {
   },
 
   async exportProgressBackup(): Promise<string> {
+    if(!flush())throw Error('Chưa lưu được tiến độ học');
     const clientState: Record<string, unknown> = {};
     if (typeof localStorage !== 'undefined') {
       for (let i = 0; i < localStorage.length; i += 1) {
         const key = localStorage.key(i);
         if (!key) continue;
         if (
-          key === 'pg_active_pack' ||
+          Object.values(keys).includes(key) || key === 'pg_active_pack' ||
           key === 'pg_settings' ||
           key.startsWith('pg_daily_') || key.startsWith('pg_quiz_') ||
           key === 'pg_book_progress' || key === grammarKey ||
@@ -863,6 +866,7 @@ export const api = {
   },
 
   async importProgressBackup(rawJson: string, mode: 'merge' | 'replace' = 'merge'): Promise<string> {
+    if(!flush())throw Error('Chưa lưu được tiến độ học');
     const parsed = JSON.parse(rawJson);
     if (!parsed || parsed.format!=='polyglot-backup-v1' || (!Array.isArray(parsed.srs_cards) && parsed.mode!=='web')) {
       throw new Error('Nội dung sao lưu JSON không hợp lệ');
@@ -870,8 +874,10 @@ export const api = {
 
     if(mode==='replace' && isTauri() && parsed.mode==='web')throw Error('Hãy chọn Nhập & Gộp khi chuyển từ trình duyệt.');
     const clientState = (parsed.client_state || {}) as Record<string, unknown>;
+    if(mode==='replace')readStudy(k=>clientState[k]);
     const currentKey = JSON.parse(localStorage.getItem('pg_settings') || '{}').aiKey || '';
     if(mode==='merge'){
+      mergeClientState(clientState,localStorage);
       for(const [key,val] of Object.entries(clientState)){
         const existing=localStorage.getItem(key);
         if(!existing||typeof val!=='string')continue;

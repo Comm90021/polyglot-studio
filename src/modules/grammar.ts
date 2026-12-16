@@ -1,3 +1,4 @@
+import { activity } from '../core/hoc/progress';
 import { api,isTauri } from '../core/bridge';
 import { grammarDeck,grammarKey,indexOfGrammar,levels,rateCard,searchKey,dueCards,
   type Grammar,type Notebook } from '../core/grammar';
@@ -198,9 +199,14 @@ export async function renderGrammar(root:HTMLElement,go:(route:RouteId)=>void) {
     area.querySelectorAll<HTMLElement>('[data-rate]').forEach(b=>b.onclick=()=>{
       const known=b.dataset.rate==='1';
       if(!save(e.id,rateCard(notes[e.id]||{},known,new Date())))return;
+      activity({grammar:1},'grammar:'+e.id);
       if(known)recalled++;
       turn++;flipped=false;review();
     });
   }
   page();
+  if(store.subIntent==='grammar_review'){
+    store.subIntent='';
+    area.querySelector<HTMLButtonElement>('#gr-practise')?.click();
+  }
 }

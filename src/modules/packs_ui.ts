@@ -1,9 +1,10 @@
+import { importCard,bindImport } from './vocab_import';
 import { api, isTauri } from '../core/bridge';
 import { store } from '../core/store';
 import { dailyAvailable } from './daily';
 import { esc, showToast } from '../core/ui';
 
-export const APP_VERSION = '0.3.2';
+export const APP_VERSION = '0.4.0';
 const RELEASES_API_URL = 'https://api.github.com/repos/Comm90021/polyglot-studio/releases?per_page=30';
 
 interface ReleaseAssetInfo {
@@ -53,6 +54,7 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
       </div>
     </div>
 
+    ${importCard}
     ${dailyAvailable()?`<section class="card" style="margin-bottom:16px"><h3>Học liệu tiếng Nhật có sẵn</h3>
       <p class="muted">Mở Hôm nay để luyện đọc, nghe, Kaiwa, ôn từ và tra ngữ pháp. Bạn có thể học ngoại tuyến ngay.</p>
     </section>`:isTauri()?`<section class="card" style="margin-bottom:16px">
@@ -93,7 +95,7 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
         </div>
         <div class="row" style="margin-bottom:10px">
           <button class="btn primary sm" id="upd-check-btn" ${checkingUpdate ? 'disabled' : ''}>${checkingUpdate ? '⏳ Đang kiểm tra...' : '🔍 Kiểm tra bản mới nhất'}</button>
-          <a class="btn sm" href="https://github.com/Comm90021/polyglot-studio/releases" target="_blank" rel="noopener noreferrer">🌐 Mở trang Releases</a>
+          <a class="btn sm" href="https://github.com/Comm90021/polyglot-studio/releases" target="_blank" rel="noopener noreferrer">🌐 Mở trang phát hành</a>
         </div>
         ${updateCheckStatus ? `<div style="font-size:13px;margin-bottom:8px">${updateCheckStatus}</div>` : ''}
         ${
@@ -135,9 +137,9 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
         ${
           lastBackupJson
             ? `<details open>
-                <summary class="muted" style="cursor:pointer;font-size:12px">Xem / Copy nhanh JSON sao lưu (dự phòng cho điện thoại)</summary>
+                <summary class="muted" style="cursor:pointer;font-size:12px">Xem / Sao chép nhanh JSON sao lưu (dự phòng cho điện thoại)</summary>
                 <textarea class="textarea" id="bk-preview" readonly style="margin-top:6px;min-height:80px;font-size:11px">${esc(lastBackupJson)}</textarea>
-                <button class="btn sm" id="bk-copy" style="margin-top:6px">📋 Copy JSON</button>
+                <button class="btn sm" id="bk-copy" style="margin-top:6px">📋 Sao chép JSON</button>
               </details>`
             : ''
         }
@@ -150,8 +152,8 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
         <label class="row">
           <span style="width:150px">Giao diện</span>
           <select class="select" id="set-theme">
-            <option value="light" ${store.settings.theme === 'light' ? 'selected' : ''}>Sáng (Light)</option>
-            <option value="dark" ${store.settings.theme === 'dark' ? 'selected' : ''}>Tối (Dark)</option>
+            <option value="light" ${store.settings.theme === 'light' ? 'selected' : ''}>Sáng</option>
+            <option value="dark" ${store.settings.theme === 'dark' ? 'selected' : ''}>Tối</option>
           </select>
         </label>
         <label class="row">
@@ -159,15 +161,15 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
           <input type="range" min="14" max="28" value="${store.settings.readerSize}" id="set-size" />
         </label>
         <label class="row">
-          <span style="width:150px">AI Endpoint</span>
+          <span style="width:150px">Địa chỉ AI</span>
           <input class="input" style="flex:1" id="set-ai-ep" value="${esc(store.settings.aiEndpoint)}" />
         </label>
         <label class="row">
-          <span style="width:150px">AI Model</span>
+          <span style="width:150px">Mô hình AI</span>
           <input class="input" style="flex:1" id="set-ai-model" value="${esc(store.settings.aiModel)}" />
         </label>
         <label class="row">
-          <span style="width:150px">API Key</span>
+          <span style="width:150px">Khóa API</span>
           <input class="input" type="password" style="flex:1" id="set-ai-key" value="${esc(store.settings.aiKey)}" placeholder="Dán Gemini / OpenAI API Key (lưu local)" />
         </label>
         <div class="row">
@@ -177,6 +179,7 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
     </div>
   `;
 
+  bindImport(root);
   root.querySelectorAll<HTMLButtonElement>('[data-switch]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.dataset.switch!;
@@ -262,11 +265,11 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
   root.querySelector('#bk-copy')?.addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(lastBackupJson);
-      showToast('Đã copy JSON sao lưu');
+      showToast('Đã sao chép JSON sao lưu');
     } catch {
       const ta = root.querySelector<HTMLTextAreaElement>('#bk-preview');
       ta?.select();
-      showToast('Hãy giữ chọn để copy từ ô JSON');
+      showToast('Hãy giữ chọn để sao chép từ ô JSON');
     }
   });
 

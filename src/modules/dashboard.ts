@@ -1,4 +1,5 @@
 import { api, isTauri } from '../core/bridge';
+import { hub } from './hub';
 import { store, type RouteId } from '../core/store';
 import { esc } from '../core/ui';
 import { examLevels, examSessions } from '../core/exam_logic';
@@ -61,7 +62,7 @@ export async function renderDashboard(root: HTMLElement, navigate: (r: RouteId) 
     <h2 class="dash-title">Học nhanh</h2>
     <div class="study-grid">
       ${id==='ja'?action('grammar','teal','Ngữ pháp','N5 – N1 · Ôn mẫu câu','grammar'):''}
-      ${action('cards', 'rose', 'Từ vựng', number(dash.vocab_total) + ' mục từ', 'vocab', 'vocab_grid')}
+      ${action('cards', 'rose', 'Từ vựng', id==='ja'?'Lộ trình và sổ từ':number(dash.vocab_total) + ' mục từ', 'vocab', id==='ja'?'':'vocab_grid')}
       ${action('book', 'teal', 'Đọc hiểu', number(dash.articles_total) + ' bài đọc', 'reader')}
       ${action('headphones', 'gold', 'Luyện nghe', number(sessions.reduce((n, s) => n + (s.audio?.question_count || 0), 0)) + ' câu nghe', 'exam', 'exam_listen')}
     </div>
@@ -107,6 +108,7 @@ export async function renderDashboard(root: HTMLElement, navigate: (r: RouteId) 
     </section>` : ''}
   `;
 
+  void hub(root,navigate,false);
   root.querySelectorAll<HTMLElement>('[data-level]').forEach(btn => {
     btn.onclick = () => {
       store.selectLevel(btn.dataset.level!);

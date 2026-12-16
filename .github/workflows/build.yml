@@ -6,11 +6,6 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      retest_run:
-        description: 'Previous Windows 0.3.2 candidate run for repeating install tests'
-        required: false
-        type: string
 
 permissions:
   contents: write
@@ -47,7 +42,7 @@ jobs:
         run: cargo test
 
   build-windows:
-    if: github.ref != 'refs/heads/release/android-full-0.3.2' && github.ref != 'refs/heads/release/windows-full-0.3.2'
+    if: github.ref != 'refs/heads/release/full'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -96,7 +91,7 @@ jobs:
             dist-win-update/*.bat
 
   build-android:
-    if: github.ref != 'refs/heads/release/android-full-0.3.2' && github.ref != 'refs/heads/release/windows-full-0.3.2'
+    if: github.ref != 'refs/heads/release/full'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -199,7 +194,9 @@ jobs:
           files: release-assets/*
 
   android-full:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/android-full-0.3.2'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/full'
+    outputs:
+      version: ${{ steps.app.outputs.version }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -216,6 +213,13 @@ jobs:
         with:
           targets: aarch64-linux-android,x86_64-linux-android
 
+      - name: Read app version
+        id: app
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "APK=PolyglotStudio-$VER-Android-Full.apk" >> "$GITHUB_ENV"
       - name: Fetch and verify the offline Japanese library
         env:
           GH_TOKEN: ${{ github.token }}
@@ -249,7 +253,6 @@ jobs:
           export KEY_PASS="$(openssl rand -hex 24)"
           echo "::add-mask::$KEY_PASS"
           keytool -genkeypair -keystore "$RUNNER_TEMP/release.keystore" -alias polyglot -keyalg RSA -keysize 2048 -validity 10000 -storepass:env KEY_PASS -keypass:env KEY_PASS -dname 'CN=Polyglot Studio, O=Comm90021, C=VN'
-          APK=PolyglotStudio-0.3.2-Android-Full.apk
           "$BIN/apksigner" sign --ks "$RUNNER_TEMP/release.keystore" --ks-key-alias polyglot --ks-pass env:KEY_PASS --key-pass env:KEY_PASS --out "$APK" "$RUNNER_TEMP/aligned.apk"
           rm -f "$RUNNER_TEMP/aligned.apk" "$RUNNER_TEMP/release.keystore"
           "$BIN/apksigner" verify --verbose "$APK"
@@ -261,7 +264,7 @@ jobs:
         with:
           name: signed-android-full
           compression-level: 0
-          path: PolyglotStudio-0.3.2-Android-Full.apk
+          path: ${{ env.APK }}
           retention-days: 2
           if-no-files-found: error
 
@@ -299,7 +302,7 @@ jobs:
           adb shell settings put global animator_duration_scale 0
           adb shell wm size 1080x2400
           adb shell wm density 360
-          python3 tools/android_smoke.py PolyglotStudio-0.3.2-Android-Full.apk
+          python3 tools/android_smoke.py "PolyglotStudio-${{ needs.android-full.outputs.version }}-Android-Full.apk"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -308,7 +311,11 @@ jobs:
           retention-days: 2
 
   publish-android:
-    needs: [verify, offline-test]
+    needs: [verify, android-full, offline-test]
+    env:
+      VERSION: ${{ needs.android-full.outputs.version }}
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -317,31 +324,34 @@ jobs:
         with:
           name: signed-android-full
       - name: Publish single-file APK
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          APK=PolyglotStudio-0.3.2-Android-Full.apk
-          cat > notes.md <<'NOTES'
-          **Android · Bản đầy đủ 0.3.2** — Chỉ tải một tệp APK. Cài xong, mở **Hôm nay** để học ngay, kể cả khi ngoại tuyến.
-
-          - Buổi học có Đọc hiểu, Luyện nghe, Kaiwa và Ôn từ.
-          - Ngữ pháp N5–N1 có 842 mẫu. Chọn **Tất cả** để tra cả năm cấp độ.
-          - Đã tích hợp đề và audio N1/N2, sách đọc và hội thoại. Không cần nhập thêm học liệu.
-          - Dùng khóa ký tạm. Trước khi gỡ bản cũ, hãy xuất sao lưu tiến độ và cất ngoài thư mục ứng dụng. Có thể dùng **Nhập & Gộp** để lấy lại tiến độ cũ.
+          APK="PolyglotStudio-$VERSION-Android-Full.apk"
+          SUM=$(sha256sum "$APK" | cut -d' ' -f1)
+          echo "digest=sha256:$SUM" >> "$GITHUB_OUTPUT"
+          cat > notes.md <<NOTES
+          **Polyglot Studio $VERSION** · Bản đầy đủ
+          - Android dùng khóa tạm. Xuất sao lưu trước khi gỡ bản cũ, rồi chọn **Nhập & Gộp**.
+          - Thư viện ngoại tuyến có bộ đề N1/N2, 842 mẫu ngữ pháp, bài đọc, nghe và Kaiwa.
+          - Để học theo lộ trình từ vựng, nhập tệp .vocab.json.gz của bạn ở **Từ vựng**.
+          - SHA-256 APK $SUM
           NOTES
-          printf '\nSHA-256  `%s`\n' "$(sha256sum "$APK" | cut -d' ' -f1)" >> notes.md
-          gh release create v0.3.2 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'Polyglot Studio 0.3.2 · Android Full' --notes-file notes.md "$APK"
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Polyglot Studio $VERSION" --notes-file notes.md "$APK"
 
   windows-full:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/windows-full-0.3.2'
+    needs: [android-full, publish-android]
     runs-on: windows-2022
     timeout-minutes: 55
     permissions:
       contents: read
       actions: read
     env:
-      INSTALLER: PolyglotStudio-0.3.2-Windows-x64-Full-setup.exe
+      VERSION: ${{ needs.android-full.outputs.version }}
+      INSTALLER: PolyglotStudio-${{ needs.android-full.outputs.version }}-Windows-x64-Full-setup.exe
+      UPDATE: PolyglotStudio-${{ needs.android-full.outputs.version }}-win64-update.zip
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -351,9 +361,7 @@ jobs:
         with:
           python-version: '3.13'
       - uses: dtolnay/rust-toolchain@stable
-        if: inputs.retest_run == ''
       - name: Verify the published 0.3.2 APK and stage all 2139 learning resources
-        if: inputs.retest_run == ''
         run: |
           $ErrorActionPreference = 'Stop'
           $apk = Join-Path $env:RUNNER_TEMP 'library.apk'
@@ -363,45 +371,35 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Library verification failed' }
           Remove-Item -LiteralPath $apk
       - name: Build one x64 installer with WebView2 and all study materials
-        if: inputs.retest_run == ''
         run: |
           npm ci
           if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
           npx tauri build --bundles nsis
           if ($LASTEXITCODE -ne 0) { throw 'Tauri build failed' }
-          $setups = @(Get-ChildItem -LiteralPath 'src-tauri/target/release/bundle/nsis' -Filter '*0.3.2*x64*setup.exe')
+          $setups = @(Get-ChildItem -LiteralPath 'src-tauri/target/release/bundle/nsis' -Filter "*$env:VERSION*x64*setup.exe")
           if ($setups.Count -ne 1) { throw 'Missing NSIS installer' }
           Copy-Item -LiteralPath $setups[0].FullName -Destination $env:INSTALLER
           Get-FileHash -Algorithm SHA256 -LiteralPath $env:INSTALLER | Format-List
-      - uses: actions/upload-artifact@v4
-        if: inputs.retest_run == ''
-        with:
-          name: win32-full-candidate
-          compression-level: 0
-          retention-days: 3
-          if-no-files-found: error
-          path: |
-            PolyglotStudio-0.3.2-Windows-x64-Full-setup.exe
-            study-hashes.json
-      - uses: actions/download-artifact@v4
-        if: inputs.retest_run != ''
-        with:
-          name: win32-full-candidate
-          run-id: ${{ inputs.retest_run }}
-          github-token: ${{ github.token }}
+          $updater = Get-Content -LiteralPath tools/CapNhat-PolyglotStudio.bat -Raw -Encoding utf8
+          $updater = $updater.Replace('/tags/latest-dev', "/tags/v$env:VERSION").Replace('x64-setup', 'x64-Full-setup')
+          Set-Content -LiteralPath CapNhat-PolyglotStudio.bat -Value $updater -Encoding utf8NoBOM
+          Compress-Archive -LiteralPath 'src-tauri/target/release/polyglot-studio.exe','CapNhat-PolyglotStudio.bat' -DestinationPath $env:UPDATE
       - name: Install into a fresh directory and check every installed file
         timeout-minutes: 12
-        env:
-          RETEST_RUN: ${{ inputs.retest_run }}
         run: |
           $ErrorActionPreference = 'Stop'
           $appDir = Join-Path $env:RUNNER_TEMP 'PolyglotTest'
           if (Test-Path -LiteralPath $appDir) { throw 'Existing destination' }
           $setup = (Resolve-Path -LiteralPath $env:INSTALLER).Path
-          if ($env:RETEST_RUN -and (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne 'e96c7e392a36cbd1621da4fea56e098710107b4da0cf9a488f7130d72c8109ed') { throw 'Unexpected installer for retest' }
           $job = Start-Process -FilePath $setup -ArgumentList "/S /D=$appDir" -WindowStyle Hidden -PassThru
           if (!$job.WaitForExit(540000) -or $job.ExitCode -ne 0) { throw "Setup exit code $($job.ExitCode)" }
           python tools/windows_offline.py verify $appDir study-hashes.json
+          if ($LASTEXITCODE -ne 0) { throw 'Installed resources failed verification' }
+          Expand-Archive -LiteralPath $env:UPDATE -DestinationPath update-check
+          foreach ($file in 'polyglot-studio.exe','CapNhat-PolyglotStudio.bat') {
+            $expected = if ($file -eq 'polyglot-studio.exe') { Join-Path $appDir $file } else { $file }
+            if ((Get-FileHash "update-check/$file").Hash -ne (Get-FileHash $expected).Hash) { throw "Wrong update payload $file" }
+          }
       - name: Test installed Windows app with an empty profile
         timeout-minutes: 6
         run: |
@@ -417,19 +415,18 @@ jobs:
           path: win-smoke/
           retention-days: 3
       - uses: actions/upload-artifact@v4
-        if: inputs.retest_run != '' && success()
         with:
           name: win32-full-candidate
           compression-level: 0
           retention-days: 3
           if-no-files-found: error
           path: |
-            PolyglotStudio-0.3.2-Windows-x64-Full-setup.exe
-            study-hashes.json
+            ${{ env.INSTALLER }}
+            ${{ env.UPDATE }}
+            CapNhat-PolyglotStudio.bat
 
   release-windows-full:
-    needs: [verify, windows-full]
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/windows-full-0.3.2'
+    needs: [android-full, publish-android, windows-full]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -437,18 +434,19 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: win32-full-candidate
-      - name: Add only the tested Windows installer to v0.3.2
+      - name: Add tested Windows installer and updater to the Android prerelease
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.android-full.outputs.version }}
+          APK_DIGEST: ${{ needs.publish-android.outputs.digest }}
         run: |
           set -euo pipefail
-          NAME=PolyglotStudio-0.3.2-Windows-x64-Full-setup.exe
-          RID=482011741
-          INFO=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RID")
-          jq -e --arg name "$NAME" '.tag_name=="v0.3.2" and .draft==false and ([.assets[]|select(.name==$name)]|length)==0 and ([.assets[].digest]|index("sha256:4691dd2b13168d376686517be188d58a32ddf2805d1b06e29f58e8a565bef3be")!=null)' <<< "$INFO"
-          SUM="sha256:$(sha256sum "$NAME" | cut -d' ' -f1)"
-          echo "$SUM"
-          curl --fail-with-body --silent --show-error --request POST -H "Authorization: Bearer $GH_TOKEN" \
-            -H 'Content-Type: application/octet-stream' --upload-file "$NAME" \
-            "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$RID/assets?name=$NAME" > uploaded.json
-          jq -e --arg sum "$SUM" '.state=="uploaded" and .digest==$sum' uploaded.json
+          RELEASE="repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION"
+          gh api "$RELEASE" | jq -e --arg sha "$APK_DIGEST" '.prerelease and (.draft|not) and any(.assets[]; .digest==$sha)'
+          files=("PolyglotStudio-$VERSION-Windows-x64-Full-setup.exe" "PolyglotStudio-$VERSION-win64-update.zip" CapNhat-PolyglotStudio.bat)
+          gh release upload "v$VERSION" --repo "$GITHUB_REPOSITORY" "${files[@]}"
+          gh api "$RELEASE" > published.json
+          for file in "${files[@]}"; do
+            SUM="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+            jq -e --arg name "$file" --arg sum "$SUM" 'any(.assets[]; .name==$name and .digest==$sum and .state=="uploaded")' published.json
+          done

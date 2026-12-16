@@ -1,4 +1,4 @@
-"""Build Windows 0.3.2 from the exact same offline assets as the signed Android release."""
+"""Build the current Windows app from the exact same offline assets as the signed Android release."""
 from hashlib import file_digest, sha256
 from pathlib import Path
 from zipfile import ZipFile
@@ -50,7 +50,7 @@ def stage(apk, manifest):
     manifest.write_text(json.dumps(meta), encoding="utf8")
     conf = ROOT / "src-tauri/tauri.conf.json"
     bundle = json.loads(conf.read_text(encoding="utf8"))
-    if bundle["version"] != "0.3.2":
+    if bundle["version"] != json.loads((ROOT / "package.json").read_text(encoding="utf8"))["version"]:
         raise ValueError("Unexpected source version")
     bundle["bundle"].update(targets=["nsis"], resources=["packs/**/*"], windows={
         "nsis": {"compression": "zlib"},

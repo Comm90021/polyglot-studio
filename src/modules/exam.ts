@@ -1,3 +1,5 @@
+import { activity } from '../core/hoc/progress';
+import { mockActivity } from '../core/hoc/rules';
 import { api } from '../core/bridge';
 import {
   PLACEHOLDER_OPTION_TEXT,
@@ -599,6 +601,7 @@ async function renderPracticeView(root: HTMLElement, packId: string, bcp47: stri
       if (practicePicks.has(item.question.id)) return;
       const pick = Number(btn.dataset.pick);
       const ok = pick === item.question.answer_index;
+      activity({exam:1,[ok?'self':'wrong']:1},packId+':exam:'+item.question.id);
       practicePicks.set(item.question.id, pick);
       practiceSession.done += 1;
       if (ok) practiceSession.correct += 1;
@@ -961,6 +964,7 @@ async function renderMockDocView(root: HTMLElement, packId: string, bcp47: strin
     btn.addEventListener('click', () => {
       const qid = btn.dataset.qid!;
       const pick = Number(btn.dataset.pick);
+      activity({exam:1},packId+':exam:'+qid);
       rememberChoiceTime(qid);
       mockDocPicks[qid] = pick;
       const card = btn.closest('[data-q]');
@@ -1017,6 +1021,7 @@ async function renderMockDocView(root: HTMLElement, packId: string, bcp47: strin
       durationSec: elapsed,
     });
 
+    activity(mockActivity([summary.scaled.lang,summary.scaled.read]),packId+':doc:'+activeMockPaper!.id);
     docSubmittedSec = elapsed;
     canContinueListening = activeMockPaper!.sections.some(s => s.key === 'choukai');
     reviewPaper = docOnlyPaper;
@@ -1198,6 +1203,7 @@ async function renderMockListenView(root: HTMLElement, packId: string, bcp47: st
     btn.addEventListener('click', () => {
       const qid = btn.dataset.lqid!;
       const pick = Number(btn.dataset.lpick);
+      activity({exam:1},packId+':exam:'+qid);
       rememberChoiceTime(qid);
       mockListenPicks[qid] = pick;
       const box = btn.closest('[data-lq]');
@@ -1257,6 +1263,7 @@ async function renderMockListenView(root: HTMLElement, packId: string, bcp47: st
       config: { level: store.examLevel, picks_meta: drawnGroups.map(g => ({ exam_id: g.exam_id, group_no: g.group_no })) },
       durationSec: elapsed + (docSubmittedSec ?? 0),
     });
+    activity(mockActivity([scaled.listen],!!(full&&scaled.passed)),packId+':listen:'+listenPaper.id);
     reviewWrongOnly = false;
     viewMode = 'mock_review';
     void renderExam(root);
@@ -1656,6 +1663,7 @@ async function renderBrowseExamView(root: HTMLElement, packId: string, bcp47: st
       const ans = Number(btn.dataset.ans);
       const secKey = btn.dataset.sec!;
       const grpNo = Number(btn.dataset.grp);
+      activity({exam:1,[pick===ans?'self':'wrong']:1},packId+':exam:'+qid);
       browsePicks[qid] = pick;
       await api.recordAttempt(packId, {
         examId: browsePaper!.id,

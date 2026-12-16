@@ -1,3 +1,5 @@
+import { activity } from '../core/hoc/progress';
+import { hub } from './hub';
 import { api } from '../core/bridge';
 import { esc, showToast } from '../core/ui';
 import { icon, type Icon, levelTabs } from '../core/icons';
@@ -129,7 +131,7 @@ export async function renderDaily(root:HTMLElement,navigate:(route:RouteId)=>voi
     <div class="ds-library"><section><h2>Sách của tôi</h2>${grammarLink}${bookLinks}${link('Bài đọc & từ điển','book','reader')}${link('Báo, EPUB & TXT','news','media')}</section>
     <section><h2>Luyện thi ${level}</h2>${link('Bộ đề JLPT','file','exam','exam_hub')}${link('Bốc đề thi thử','shuffle','exam','exam_draw')}
     ${link('Ôn câu sai','wrong','exam','exam_wrong')}${link('Đã đánh dấu','star','exam','exam_starred')}</section>
-    <section><h2>Ghi nhớ</h2>${link('Từ vựng','cards','vocab','vocab_grid')}${link('Thẻ đến hạn','refresh','vocab','vocab_srs')}
+    <section><h2>Ghi nhớ</h2>${link('Từ vựng','cards','vocab')}${link('Ôn từ đến hạn','refresh','vocab','due')}
     ${link('Trắc nghiệm từ vựng','target','vocab','vocab_quiz')}${link('Gói & Cài đặt','settings','packs')}</section></div>`;
   } else if(store.route==='dashboard'){
     const dayLabel=new Date().toLocaleDateString('vi-VN',{weekday:'long',day:'numeric',month:'long'});
@@ -148,7 +150,8 @@ export async function renderDaily(root:HTMLElement,navigate:(route:RouteId)=>voi
     const active=journal.tasks[cur.id];
     const resume=!!active || done>0;
     const i=tracks.indexOf(cur.kind);
-    root.innerHTML=`<header class="ds-head"><div><h1>Hôm nay</h1><span>${esc(dayLabel[0].toUpperCase()+dayLabel.slice(1))}</span></div>${levelTabs(['N1','N2'],level)}</header>
+    root.innerHTML=`<header class="ds-head"><div><h1>Hôm nay</h1><span>${esc(dayLabel[0].toUpperCase()+dayLabel.slice(1))}</span></div></header>
+      <div class="ds-head daily-level"><h2>Bài học trong ngày</h2>${levelTabs(['N1','N2'],level)}</div>
       <section class="ds-hero"><div>
       <div class="ds-over">${next?`Bài ${i+1} / 4　·　${titles[cur.kind]}　${jp[cur.kind]}`:'Hoàn thành　·　4 / 4'}</div>
       <h2>${next?esc(cur.title):'Hẹn gặp lại ngày mai!'}</h2>
@@ -174,6 +177,7 @@ export async function renderDaily(root:HTMLElement,navigate:(route:RouteId)=>voi
         ${stats.total?`<p class="ds-note">Tuần này · Tự làm đúng ${stats.first}/${stats.total} lần đầu · Đã sửa ${stats.fixed} · Có gợi ý hoặc đoán ${stats.assisted}</p>`:''}</section>
         <section class="ds-books"><h2>Sách của tôi</h2>${bookLinks}</section>
       </aside></div>`;
+    void hub(root,navigate,true);
     root.querySelectorAll<HTMLElement>('[data-revisit]').forEach(btn=>btn.onclick=()=>{
       const item=revisit[Number(btn.dataset.revisit)];
       (journal.selected??={})[item.kind]=item.id;
@@ -204,6 +208,7 @@ export async function renderDaily(root:HTMLElement,navigate:(route:RouteId)=>voi
     const session:Session={root, data:pack,level,journal,lesson,work,budget:budget(lesson.kind),save,go,shelf,
       name:titles[lesson.kind], signal:ac.signal, cleanup:fn=>cleanups.push(fn),
       finish:()=>{
+        if(!work.done)activity({[lesson.kind]:1,minutes:Math.round((work.ms||0)/60000)},'daily:'+level+':'+lesson.id);
         work.done=true;
         const remaining=lessons.find(t=>!journal.tasks[t.id]?.done);
         journal.active=remaining?.kind;

@@ -35,6 +35,14 @@ Chọn **N1** hoặc **N2** ở **Hôm nay** hoặc **Luyện đề**. Ứng d�
 
 Bảng tiến độ đếm từng câu theo kết quả gần nhất và không tính đề dự đoán. Từ vựng và bài đã đọc được tính cho cả gói ngôn ngữ. Để thi thử cả đề, nộp phần đọc rồi chọn **Làm tiếp phần nghe**. Điểm quy đổi theo tỷ lệ trả lời đúng chỉ dùng để tham khảo. Có thể sao lưu tiến độ trong **Gói & Cài đặt** trước khi đổi trình duyệt hoặc địa chỉ.
 
+## Học từ vựng 0.4.0
+
+Trên máy có tài liệu nguồn, chạy `py -3 content-tools\import_vocab_decks.py` từ thư mục dự án. Gói web nằm trong `packs/ja/web/vocab/`. Giữ học liệu riêng ngoài Git.
+
+Trên điện thoại, chép `Tu-vung-Polyglot.vocab.json.gz` vào máy. Mở **Từ vựng → Nhập gói từ vựng** hoặc **Thêm → Gói & Cài đặt** rồi chọn tệp. Vào **Hôm nay** để chọn cấp JLPT, mục tiêu XP và bắt đầu học. Sao lưu tiến độ riêng khi đổi máy.
+
+Lộ trình, luật học, pháo giấy và âm thanh được chuyển thể từ Denken 3-shuu của heynyren, [giấy phép MIT](LICENSE-Denken).
+
 ## 4. Cập nhật học liệu trên máy
 
 Chạy công cụ Python 3.10+ trong thư mục `polyglot-studio` khi đổi nguồn. Công cụ tự tìm các thư mục cùng cấp và giữ nguyên tệp gốc.
