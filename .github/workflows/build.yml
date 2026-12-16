@@ -288,7 +288,17 @@ jobs:
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64"
+          # Runners set XDG_CONFIG_HOME, so avdmanager and the emulator can disagree on the AVD folder.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -f -n PolyglotTest -k 'system-images;android-34;google_apis;x86_64' --device pixel_6
+          if ! "$ANDROID_HOME/emulator/emulator" -list-avds | grep -qx PolyglotTest; then
+            ini=$(find "$HOME" -maxdepth 6 -name PolyglotTest.ini -print -quit)
+            test -n "$ini"
+            export ANDROID_AVD_HOME="$(dirname "$ini")"
+          fi
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -qx PolyglotTest
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
       - name: Test a fresh install without Wi-Fi or mobile data
         run: |
           set -euo pipefail
