@@ -273,7 +273,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    timeout-minutes: 25
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -287,6 +287,8 @@ jobs:
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           yes | sdkmanager --licenses > /dev/null || true
+          # Keep the runner image's emulator as a fallback in case the newest build crashes.
+          if [ -x "$ANDROID_HOME/emulator/emulator" ]; then cp -a "$ANDROID_HOME/emulator" "$RUNNER_TEMP/emulator-image"; fi
           sdkmanager "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64"
           # Runners set XDG_CONFIG_HOME, so avdmanager and the emulator can disagree on the AVD folder.
           export ANDROID_AVD_HOME="$HOME/.android/avd"
@@ -301,18 +303,39 @@ jobs:
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
       - name: Test a fresh install without Wi-Fi or mobile data
         run: |
-          set -euo pipefail
-          "$ANDROID_HOME/emulator/emulator" -avd PolyglotTest -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 -partition-size 6500 > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          trap 'adb emu kill || true' EXIT
-          timeout 240 adb wait-for-device || { tail -60 "$RUNNER_TEMP/emulator.log"; exit 1; }
-          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
-          adb shell input keyevent 82
-          adb shell settings put secure accessibility_enabled 1
-          adb shell settings put global window_animation_scale 0
-          adb shell settings put global animator_duration_scale 0
-          adb shell wm size 1080x2400
-          adb shell wm density 360
-          python3 tools/android_smoke.py "PolyglotStudio-${{ needs.android-full.outputs.version }}-Android-Full.apk"
+          set -uo pipefail
+          APK="PolyglotStudio-${{ needs.android-full.outputs.version }}-Android-Full.apk"
+          attempt=0
+          # Boot a fresh emulator, run the smoke test, and always shut it down again.
+          smoke() {
+            local dir="$1"; shift
+            attempt=$((attempt + 1))
+            local log="$RUNNER_TEMP/emulator-$attempt.log" ok=1
+            echo "::group::Attempt $attempt: $dir/emulator $*"
+            "$dir/emulator" -avd PolyglotTest -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -memory 3072 -partition-size 6500 "$@" > "$log" 2>&1 &
+            local pid=$!
+            if timeout 300 bash -c "until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do kill -0 $pid || exit 1; sleep 3; done"; then
+              adb shell input keyevent 82 && adb shell settings put secure accessibility_enabled 1 &&
+                adb shell settings put global window_animation_scale 0 && adb shell settings put global animator_duration_scale 0 &&
+                adb shell wm size 1080x2400 && adb shell wm density 360 &&
+                python3 tools/android_smoke.py "$APK" && ok=0
+            fi
+            if [ "$ok" -ne 0 ]; then echo "Emulator log:"; tail -80 "$log" || true; fi
+            adb emu kill > /dev/null 2>&1 || true
+            sleep 5
+            kill "$pid" 2> /dev/null || true
+            wait "$pid" 2> /dev/null || true
+            adb kill-server > /dev/null 2>&1 || true
+            echo "::endgroup::"
+            if [ "$ok" -ne 0 ]; then echo "::warning::Smoke attempt $attempt failed ($*)"; fi
+            return "$ok"
+          }
+          smoke "$ANDROID_HOME/emulator" -gpu swiftshader_indirect -feature -Vulkan && exit 0
+          if [ -x "$RUNNER_TEMP/emulator-image/emulator" ]; then
+            smoke "$RUNNER_TEMP/emulator-image" -gpu swiftshader_indirect && exit 0
+          fi
+          smoke "$ANDROID_HOME/emulator" -gpu guest && exit 0
+          exit 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:

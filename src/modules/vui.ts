@@ -25,16 +25,23 @@ export function popup(content:string) {
   return dialog;
 }
 export const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
-let confetti:ReturnType<typeof taoPhaoGiay>;
+let confetti:ReturnType<typeof taoPhaoGiay>|undefined;
+// Create the full-screen canvas on the first celebration, not at startup,
+// so an idle app never keeps an extra composited layer.
+function phao(){
+  if(!confetti){
+    const canvas=document.createElement('canvas');
+    canvas.className='confetti';
+    document.body.append(canvas);
+    confetti=taoPhaoGiay(canvas);
+  }
+  return confetti;
+}
 export function celebrate(big=false){
-  if(!reduced())confetti.ban(big?'cap':'lon');
+  if(!reduced())phao().ban(big?'cap':'lon');
   phatAm(big?'fanfare':'hopAm');
 }
 export function initJoy(){
-  const canvas=document.createElement('canvas');
-  canvas.className='confetti';
-  document.body.append(canvas);
-  confetti=taoPhaoGiay(canvas);
   window.addEventListener('pg-invalid',e=>showToast('Không đọc được tiến độ '+(e as CustomEvent).detail+'. Hãy nhập bản sao lưu.'));
   datAmThanh(!study().prefs.muted);
   window.addEventListener('pagehide',flush);
