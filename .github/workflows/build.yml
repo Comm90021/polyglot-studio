@@ -392,7 +392,13 @@ jobs:
           if [ "$SMOKE" != "success" ]; then
             echo "- Máy Android ảo của GitHub không chạy hết bài thử ngoại tuyến lần này. Hãy mở thử trên điện thoại trước khi gỡ bản cũ." >> notes.md
           fi
-          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Polyglot Studio $VERSION" --notes-file notes.md "$APK"
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            # A re-run after a later job failed: replace the APK and notes of the existing prerelease.
+            gh release upload "v$VERSION" --repo "$GITHUB_REPOSITORY" --clobber "$APK"
+            gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
+          else
+            gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Polyglot Studio $VERSION" --notes-file notes.md "$APK"
+          fi
 
   windows-full:
     needs: [android-full, publish-android]
@@ -437,7 +443,6 @@ jobs:
           $updater = Get-Content -LiteralPath tools/CapNhat-PolyglotStudio.bat -Raw -Encoding utf8
           $updater = $updater.Replace('/tags/latest-dev', "/tags/v$env:VERSION").Replace('x64-setup', 'x64-Full-setup')
           Set-Content -LiteralPath CapNhat-PolyglotStudio.bat -Value $updater -Encoding utf8NoBOM
-          Compress-Archive -LiteralPath 'src-tauri/target/release/polyglot-studio.exe','CapNhat-PolyglotStudio.bat' -DestinationPath $env:UPDATE
       - name: Install into a fresh directory and check every installed file
         timeout-minutes: 12
         run: |
@@ -449,6 +454,9 @@ jobs:
           if (!$job.WaitForExit(540000) -or $job.ExitCode -ne 0) { throw "Setup exit code $($job.ExitCode)" }
           python tools/windows_offline.py verify $appDir study-hashes.json
           if ($LASTEXITCODE -ne 0) { throw 'Installed resources failed verification' }
+          # The exe inside the NSIS installer differs from target/release (0.4.1 run), so the
+          # update zip carries the exe that the installer actually put on disk.
+          Compress-Archive -LiteralPath (Join-Path $appDir 'polyglot-studio.exe'),'CapNhat-PolyglotStudio.bat' -DestinationPath $env:UPDATE
           Expand-Archive -LiteralPath $env:UPDATE -DestinationPath update-check
           foreach ($file in 'polyglot-studio.exe','CapNhat-PolyglotStudio.bat') {
             $expected = if ($file -eq 'polyglot-studio.exe') { Join-Path $appDir $file } else { $file }
@@ -499,7 +507,7 @@ jobs:
           RELEASE="repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION"
           gh api "$RELEASE" | jq -e --arg sha "$APK_DIGEST" '.prerelease and (.draft|not) and any(.assets[]; .digest==$sha)'
           files=("PolyglotStudio-$VERSION-Windows-x64-Full-setup.exe" "PolyglotStudio-$VERSION-win64-update.zip" CapNhat-PolyglotStudio.bat)
-          gh release upload "v$VERSION" --repo "$GITHUB_REPOSITORY" "${files[@]}"
+          gh release upload "v$VERSION" --repo "$GITHUB_REPOSITORY" --clobber "${files[@]}"
           gh api "$RELEASE" > published.json
           for file in "${files[@]}"; do
             SUM="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
