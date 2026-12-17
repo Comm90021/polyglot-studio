@@ -90,6 +90,7 @@ function speakWebUtterance(
   rate: number,
   onEnd?: () => void,
   onError?: () => void,
+  single = false,
 ): boolean {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
   try {
@@ -100,9 +101,18 @@ function speakWebUtterance(
     const voices = window.speechSynthesis.getVoices();
     const prefix = bcp47.slice(0, 2).toLowerCase();
     const match = voices.find((v) => v.lang.toLowerCase().startsWith(prefix));
+    if (single && prefix === 'ja' && voices.length && !match) return false;
     if (match) utt.voice = match;
     if (onEnd) utt.onend = onEnd;
-    if (onError) utt.onerror = onError;
+    if (onError) utt.onerror = e => {
+      if (!single || !['canceled','interrupted'].includes(e.error)) onError();
+    };
+    if (single && !voices.length) {
+      // Some WebViews report no voices until the first utterance starts.
+      const timer = setTimeout(() => onError?.(), 1500);
+      utt.onstart = () => clearTimeout(timer);
+      utt.onend = () => clearTimeout(timer);
+    }
     window.speechSynthesis.speak(utt);
     return true;
   } catch {
@@ -111,15 +121,17 @@ function speakWebUtterance(
 }
 
 let activeSingleSeq = 0;
+let reportedJapanese = false;
 
 /** Speaks a single short word or sentence on Desktop, Android native TTS, or Web Speech API. */
-export async function speakOnce(rawText: string, bcp47 = 'ja-JP', rate = 1.0): Promise<void> {
+export async function speakOnce(rawText: string, bcp47 = 'ja-JP', rate = 1.0, unavailable?: () => void): Promise<void> {
   const clean = cleanSpeechText(rawText);
   if (!clean) return;
   ttsPlayer.stop();
   const seq = ++activeSingleSeq;
 
   const native = await getNativeTts();
+  if (seq !== activeSingleSeq) return;
   if (native) {
     try {
       await native.speak({
@@ -131,18 +143,21 @@ export async function speakOnce(rawText: string, bcp47 = 'ja-JP', rate = 1.0): P
         queueMode: 'flush',
       });
       return;
-    } catch (err) {
+    } catch {
       if (seq !== activeSingleSeq) return;
-      // Fallback to Web Speech API if available
-      if (speakWebUtterance(clean, bcp47, rate)) return;
-      showAndroidOrTtsHelp(err);
-      return;
     }
   }
 
-  if (!speakWebUtterance(clean, bcp47, rate)) {
-    showToast('Thiết bị chưa có bộ đọc TTS phù hợp');
-  }
+  const failed = () => {
+    if (seq !== activeSingleSeq) return;
+    activeSingleSeq++;
+    unavailable?.();
+    if (!bcp47.startsWith('ja')) return showToast('Không có giọng đọc phù hợp.');
+    if (reportedJapanese) return;
+    reportedJapanese = true;
+    showToast('Không phát được tiếng Nhật. Hãy kiểm tra giọng đọc trong cài đặt máy.');
+  };
+  if (!speakWebUtterance(clean, bcp47, rate, undefined, failed, true)) failed();
 }
 
 function showAndroidOrTtsHelp(err: unknown): void {
@@ -401,6 +416,7 @@ class TtsQueuePlayer {
   }
 
   stop(notify = true): void {
+    activeSingleSeq++;
     this.seq += 1;
     this.state = 'idle';
     this.chunks = [];

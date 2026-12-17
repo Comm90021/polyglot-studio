@@ -43,6 +43,16 @@ Trên điện thoại, chép `Tu-vung-Polyglot.vocab.json.gz` vào máy. Mở **
 
 Lộ trình, luật học, pháo giấy và âm thanh được chuyển thể từ Denken 3-shuu của heynyren, [giấy phép MIT](LICENSE-Denken).
 
+### Có gì mới ở 0.4.1
+
+- Ôn từ đến hạn không hỏi lại một từ hai lần; "Ôn chủ điểm" chỉ hỏi những từ đã học.
+- Kiểm tra nhanh mở được khi đã học 6 từ trong phần đang chọn.
+- Máy không có giọng đọc tiếng Nhật: app báo một lần rồi đổi câu nghe thành câu chữ.
+- Hàng chữ Hán của bộ Khang hiện âm On; nghĩa bị lặp trong dữ liệu được gộp khi hiển thị.
+- Đang học thì thanh điều hướng dưới được ẩn; bấm Thoát sẽ hỏi lại trước khi rời bài.
+- Trên máy tính: phím 1–4 chọn đáp án, Enter hoặc Space lật thẻ và đi tiếp, H xem gợi ý, Esc thoát.
+- Mục tiêu ngày đổi thành 100 / 200 / 400 XP (khoảng ½, 1, 2 bài); mục tiêu cũ 20 và 50 XP tự chuyển sang 100 và 200.
+
 ## 4. Cập nhật học liệu trên máy
 
 Chạy công cụ Python 3.10+ trong thư mục `polyglot-studio` khi đổi nguồn. Công cụ tự tìm các thư mục cùng cấp và giữ nguyên tệp gốc.

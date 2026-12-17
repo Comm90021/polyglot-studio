@@ -1,5 +1,5 @@
 import { loadIndex, loadPart, pathOf, type Index, type Part } from '../core/vocab_decks';
-import { quickSix, shuffle, unitMap, type Entry } from '../core/vocab_questions';
+import { cupWords, quickSix, shuffle, unitMap, type Entry } from '../core/vocab_questions';
 import { dueCards } from '../core/vocab_srs';
 import { localDay } from '../core/daily';
 import { study, preferences, stats, save } from '../core/hoc/progress';
@@ -210,12 +210,12 @@ export async function renderPath(root:HTMLElement,navigate:(r:RouteId)=>void){
     if(intent==='quick'){
       const ids=quickSix(part,s.cards,day);
       if(ids.length)return session(root,entries(part,ids),'Kiểm tra nhanh',go,{quick:true});
-      showToast('Học ít nhất 3 chủ điểm để kiểm tra nhanh.');
+      showToast('Học ít nhất 6 từ trong phần này để kiểm tra nhanh.');
     }
     const lesson=pathOf(part).find(l=>l.id===lid);
     if(lesson){
       const cup=part.units.some(u=>u.id===lid);
-      const ids=cup?shuffle(lesson.items).slice(0,12):lesson.items;
+      const ids=cup?cupWords(lesson.items,s.cards):lesson.items;
       return session(root,entries(part,ids),cup?lesson.title:part.title+' · Bài '+Number(lid.split('-').at(-1)),go,{lesson});
     }
     pathView(area,index,part,go);

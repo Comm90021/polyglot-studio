@@ -38,6 +38,42 @@ export function parseBundle(bytes:Uint8Array):Bundle {
   return bundle;
 }
 
+const OPEN='([（「『【', CLOSE=')]）」』】';
+const normSegment=(s:string)=>s.trim().replace(/\s+/g,' ');
+// Split on sep only at the outermost bracket level; a comma between two digits (1,5) is not a separator.
+function splitTop(s:string,sep:string):string[] {
+  const out:string[]=[];
+  let depth=0,cur='';
+  for(let i=0;i<s.length;i++){
+    const c=s[i];
+    if(OPEN.includes(c))depth++;
+    else if(CLOSE.includes(c))depth=Math.max(0,depth-1);
+    else if(c===sep&&depth===0&&!(sep===','&&/\d/.test(s[i-1]||'')&&/\d/.test(s[i+1]||''))){
+      out.push(cur);cur='';continue;
+    }
+    cur+=c;
+  }
+  out.push(cur);
+  return out;
+}
+export function tidyMeaning(m:string):string{
+  const groups=splitTop(m,';').map(g=>splitTop(g,',').map(normSegment));
+  const keys=groups.flat().map(s=>s.toLowerCase()).filter(Boolean);
+  if(new Set(keys).size===keys.length)return m;
+  const seen=new Set<string>(),out:string[]=[];
+  for(const g of groups){
+    const kept:string[]=[];
+    for(const t of g){
+      const key=t.toLowerCase();
+      if(!key||seen.has(key))continue;
+      seen.add(key);kept.push(t);
+    }
+    if(kept.length)out.push(kept.join(', '));
+  }
+  return out.join('; ');
+}
+function tidyPart(p:Part){for(const w of p.items)w.m=tidyMeaning(w.m);return p;}
+
 // Keep each part separately so a single WebView lesson never clones the whole library.
 function database():Promise<IDBDatabase> {
   return new Promise((resolve,reject)=>{
@@ -87,7 +123,7 @@ async function readPart(id:string) {
 export function loadPart(id:string){
   if(!cache.has(id)){
     if(cache.size>=5)cache.delete(cache.keys().next().value!);
-    cache.set(id,readPart(id).catch(error=>{cache.delete(id);throw error;}));
+    cache.set(id,readPart(id).then(tidyPart).catch(error=>{cache.delete(id);throw error;}));
   }
   return cache.get(id)!;
 }

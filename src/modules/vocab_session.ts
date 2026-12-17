@@ -4,7 +4,7 @@ import { localDay } from '../core/daily';
 import { activity, answer, preferences, save, stats, study, flush } from '../core/hoc/progress';
 import { phatAm } from '../core/hoc/am-thanh';
 import { esc, speakText } from '../core/ui';
-import { ttsPlayer } from '../core/tts';
+import { speakOnce, ttsPlayer } from '../core/tts';
 import { icon } from '../core/icons';
 import { mochi, celebrate, soundButton } from './vui';
 
@@ -21,20 +21,22 @@ function ruby(text:string) {
   }).join('');
 }
 function face(w:Word,back:boolean){
-  const types:Record<string,string>={N:'Danh từ',V:'Động từ',Adv:'Phó từ','A-na':'Tính từ な','A-i':'Tính từ い','A-taru':'Tính từ たる'};
-  const pos=w.pos?.replace(/\b(N|V|Adv|A-na|A-i|A-taru)\b/g,key=>types[key]);
+  const types:Record<string,string>={N:'Danh từ',V:'Động từ',Adv:'Phó từ','A-na':'Tính từ な','A-no':'Tính từ の','A-i':'Tính từ い','A-taru':'Tính từ たる'};
+  const pos=w.pos?.replace(/\b(N|V|Adv|A-na|A-no|A-i|A-taru)\b/g,key=>types[key]);
   const accent=[pos,w.acc&&'Trọng âm '+w.acc,w.hv&&'Hán Việt · '+w.hv].filter(Boolean).map(v=>`<span>${esc(v!)}</span>`).join('');
-  const term=back&&w.r!==w.w?(w.w.length>6||w.r.length>10?
+  const term=back&&!w.kj&&w.r!==w.w?(w.w.length>6||w.r.length>10?
     `<span class="long-reading">${esc(w.r)}</span>${esc(w.w)}`:
     `<ruby>${esc(w.w)}<rt>${esc(w.r)}</rt></ruby>`):esc(w.w);
   return `<article class="word-face">
-    <div class="term"><b lang="ja">${term}</b>${speaker(kana(w)?w.r:w.w)}</div>
+    <div class="term"><b lang="ja">${term}</b>${speaker(pronunciation(w))}</div>
+    ${back&&w.kj?`<div class="on-reading">Âm On · <b lang="ja">${esc(w.r)}</b></div>`:''}
     ${back?`<div class="tags">${accent}</div><h2>${esc(w.m)}</h2>
       ${[w.add,w.note,w.syn&&'Đồng nghĩa · '+w.syn,w.ant&&'Trái nghĩa · '+w.ant].filter(Boolean).map(s=>`<p>${esc(s!)}</p>`).join('')}
       ${(w.ex||[]).slice(0,2).map(e=>`<div class="example">${speaker(e.ja.replaceAll('**',''))}<div lang="ja">${ruby(e.fu||e.ja)}</div><small>${esc(e.vi)}</small></div>`).join('')}`:
     '<p>Bạn nhớ cách đọc và nghĩa của từ này chứ?</p>'}
   </article>`;
 }
+const pronunciation=(w:Word)=>w.kj?w.r.replace(/,\s*/g,'、'):kana(w)?w.r:w.w;
 const labels={meaning:'Chọn nghĩa đúng',word:'Chọn từ phù hợp',reading:'Chọn cách đọc',hv:'Chọn âm Hán Việt',audio:'Bạn nghe thấy từ nào?'};
 const format=(t:number)=>Math.floor(t/60)+':'+String(t%60).padStart(2,'0');
 
@@ -74,7 +76,26 @@ export function session(root:HTMLElement,entries:Entry[],title:string,go:(intent
   };
   const timer=setInterval(tick,1000);
   document.addEventListener('visibilitychange',onVisibility);
-  stop=()=>{document.removeEventListener('visibilitychange',onVisibility);clearInterval(timer);tick(true);ttsPlayer.stop();flush();};
+  let started=pos>0;
+  function shortcut(e:KeyboardEvent){
+    if(e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||e.isComposing||document.querySelector('dialog[open]'))return;
+    if(e.target instanceof HTMLElement&&e.target.closest('input,textarea,select,[contenteditable=true]')&&e.key!=='Escape')return;
+    const key=e.key.toLowerCase();
+    const selector=/^[1-4]$/.test(key)?'[data-pick="'+(Number(key)-1)+'"]':
+      key==='h'?'.hint':key==='escape'?'[data-quit]':
+      key==='enter'||key===' '?'[data-continue],[data-next]':'';
+    if(!selector)return;
+    const button=find(selector);
+    if(!button||button.disabled)return;
+    e.preventDefault();
+    if(!e.repeat)button.click();
+  }
+  document.addEventListener('keydown',shortcut);
+  stop=()=>{
+    document.removeEventListener('keydown',shortcut);
+    document.removeEventListener('visibilitychange',onVisibility);
+    clearInterval(timer);tick(true);ttsPlayer.stop();flush();
+  };
   const find=(selector:string)=>root.querySelector<HTMLButtonElement>(selector)!;
   function wire() {
     root.querySelectorAll<HTMLButtonElement>('[data-say]').forEach(b=>b.onclick=ev=>{
@@ -87,14 +108,18 @@ export function session(root:HTMLElement,entries:Entry[],title:string,go:(intent
       <header class="session-bar"><button data-quit>× Thoát</button><b>${esc(title)}</b>
       <button data-sound></button><button data-clock title="Ẩn hoặc hiện đồng hồ"></button></header>
       <div class="stages">${['Học','Làm','Chữa'].map((t,i)=>`<b class="${i===phase?'active':''}">${t}</b>`).join('')}<strong>${count}</strong></div>
-      <div class="track"><i style="width:${percent}%"></i></div>${content}</div>`;
+      <div class="track"><i style="width:${percent}%"></i></div>
+      <small class="shortcuts-help">1–4 chọn đáp án · Enter / Space lật thẻ hoặc tiếp tục · H gợi ý · Esc thoát</small>${content}</div>`;
     tick();
     find('[data-clock]').onclick=()=>{hidden=!hidden;tick();};
-    find('[data-quit]').onclick=()=>go('');
+    find('[data-quit]').onclick=()=>{
+      if(!(started||total)||confirm('Thoát buổi học? Các câu đã trả lời được lưu. Phần làm bài sẽ bắt đầu lại khi vào bài.'))go('');
+    };
     soundButton(find('[data-sound]'));
     wire();
   }
   function flash(back=false){
+    if(back)started=true;
     const w=entries[pos].word;
     preferences({part:part.id,resume:lesson!.id,position:pos});
     frame(`<div class="flash ${back?'back':''}">${face(w,back)}</div>
@@ -111,8 +136,8 @@ export function session(root:HTMLElement,entries:Entry[],title:string,go:(intent
     find('.flash').onclick=()=>flash(!back);
     find('[data-prev]').onclick=()=>{pos--;flash();};
     const auto=root.querySelector('input')!;
-    auto.onchange=()=>{preferences({auto:auto.checked});if(auto.checked)speakText(kana(w)?w.r:w.w);};
-    if(!back&&s.prefs.auto)speakText(kana(w)?w.r:w.w);
+    auto.onchange=()=>{preferences({auto:auto.checked});if(auto.checked)speakText(pronunciation(w));};
+    if(!back&&s.prefs.auto)speakText(pronunciation(w));
   }
   function record(q:Question,ok:boolean,helped:boolean){
     const independent=ok&&!helped;
@@ -134,7 +159,7 @@ export function session(root:HTMLElement,entries:Entry[],title:string,go:(intent
     record(q,ok,helped);
     const area=find('.feedback');
     area.className='feedback '+(ok?'right-answer':'bad-answer');
-    area.innerHTML=`<div role="status"><b>${ok?helped?'Đúng nhờ gợi ý':'Chính xác!':'Chưa đúng'}　${esc(q.answer)}</b>
+    area.innerHTML=`<div role="status"><b>${ok?helped?'Đúng nhờ gợi ý':'Chính xác!':'Chưa đúng'}　<span lang="${['meaning','hv'].includes(q.kind)?'vi':'ja'}">${esc(q.answer)}</span></b>
       ${!ok||helped?'<small>Sẽ hỏi lại ở chặng Chữa</small>':''}</div>
       ${face(q.word,true)}<button class="cta" data-continue>Tiếp tục ${icon('arrow')}</button>`;
     wire();
@@ -151,14 +176,28 @@ export function session(root:HTMLElement,entries:Entry[],title:string,go:(intent
     const {word:w,kind}=q;
     const prompt=kind==='audio'?speaker(w.r):esc(kind==='word'?w.m:w.w);
     let helped=false;
-    frame(`<section class="challenge"><h2>${labels[kind]}</h2><div class="prompt ${kind==='word'?'vi':''}">${prompt}</div>
+    frame(`<section class="challenge"><h2>${labels[kind]}</h2><div lang="${kind==='word'?'vi':'ja'}" class="prompt ${kind==='word'?'vi':''}">${prompt}</div>
       <button class="hint">Gợi ý</button><div class="answers">
-      ${q.choices.map((v,i)=>`<button data-pick="${i}">${esc(v)}</button>`).join('')}</div></section><div class="feedback"></div>`,
+      ${q.choices.map((v,i)=>`<button data-pick="${i}" lang="${kind==='meaning'||kind==='hv'?'vi':'ja'}" class="${v.length>32?'long-answer':''}">${esc(v)}</button>`).join('')}</div></section><div class="feedback"></div>`,
       phase===2?'Còn '+(fixes.length+1):step+' / '+(questions.length+Number(!!pairs.length)),
       phase===2?100:100*step/(questions.length+Number(!!pairs.length)));
-    if(kind==='audio')speakText(w.r);
+    if(kind==='audio'){
+      const play=find('.prompt [data-say]');
+      play.onclick=()=>void speakOnce(w.r,'ja-JP',1,()=>{
+        if(!play.isConnected||find('[data-continue]'))return;
+        const useMeaning=w.r===w.w;
+        find('.challenge h2').textContent=useMeaning?labels.word:'Chọn từ theo cách đọc';
+        const prompt=find('.prompt');
+        prompt.lang=useMeaning?'vi':'ja';
+        prompt.classList.toggle('vi',useMeaning);
+        prompt.textContent=useMeaning?w.m:w.r;
+      });
+      play.click();
+    }
     find('.hint').onclick=()=>{
+      started=true;
       helped=true;
+      if(kind==='meaning'&&w.r!==w.w)find('.hint').lang='ja';
       find('.hint').textContent=kind==='meaning'&&w.r!==w.w?w.r:'Bắt đầu bằng “'+[...q.answer][0]+'…”';
     };
     const buttons=root.querySelectorAll<HTMLButtonElement>('[data-pick]');
@@ -177,7 +216,7 @@ export function session(root:HTMLElement,entries:Entry[],title:string,go:(intent
     function board(){
       if(done.size===pairs.length){phase=2;ask();return;}
       let chosen:Entry|undefined,helped=false;
-      const col=(list:Entry[],key:'w'|'m')=>`<div>${list.map((e,i)=>`<button data-${key}="${i}" ${done.has(e)?'disabled':''}>${esc(e.word[key])}</button>`).join('')}</div>`;
+      const col=(list:Entry[],key:'w'|'m')=>`<div>${list.map((e,i)=>`<button lang="${key==='w'?'ja':'vi'}" data-${key}="${i}" ${done.has(e)?'disabled':''}>${esc(e.word[key])}</button>`).join('')}</div>`;
       frame(`<section class="challenge"><h2>Ghép từ với nghĩa</h2><p>Chọn từ bên trái, rồi chọn nghĩa bên phải.</p>
         <button class="hint" disabled>Gợi ý</button>
         <div class="pairs">${col(left,'w')}${col(right,'m')}</div></section><div class="feedback"></div>`,done.size+' / 5',100);
@@ -189,6 +228,7 @@ export function session(root:HTMLElement,entries:Entry[],title:string,go:(intent
       };
       root.querySelectorAll<HTMLButtonElement>('[data-w]').forEach((b,i)=>b.onclick=()=>{
         if(helped)return;
+        started=true;
         chosen=left[i];
         hint.disabled=false;
         root.querySelectorAll('[data-w]').forEach(el=>el.classList.toggle('chosen',el===b));
@@ -221,11 +261,12 @@ export function session(root:HTMLElement,entries:Entry[],title:string,go:(intent
       }
     }
     flush();
+    document.querySelector('.xp-toast')?.remove();
     const next=lesson?(path[path.findIndex(l=>l.id===lesson.id)+1]||path.find(l=>!s.done[l.id])):undefined;
-    const gain=stats().total-initial;
+    const view=stats(),gain=view.total-initial;
     root.innerHTML=`<section class="pg session summary">${mochi}<h1>${quick&&correct===6?'Đúng cả 6 câu!':'Hoàn thành buổi học!'}</h1>
-      <p>${esc(title)}</p><div class="scores">
-      ${[[Math.round(100*correct/total)+'%','Tự làm đúng'],['+'+gain,'XP'],[fresh,'Từ mới'],[format(elapsed()),'Thời gian']].map(([v,k])=>`<div><b>${v}</b>${k}</div>`).join('')}</div>
+      <p>${esc(title)} · 🔥 Chuỗi ${view.current} ngày</p><div class="scores">
+      ${[[Math.round(100*correct/total)+'%','Tự làm đúng · '+correct+'/'+total],['+'+gain,'XP'],[fresh,'Từ mới'],[format(elapsed()),'Thời gian']].map(([v,k])=>`<div><b>${v}</b>${k}</div>`).join('')}</div>
       ${[...results].map(([u,[a,b]])=>`<p>${esc(u)} · ${a}/${b}</p>`).join('')}
       <button class="cta" data-next>${next?'Bài tiếp':'Về lộ trình'} ${icon('arrow')}</button>
       <button data-home>Về Hôm nay</button></section>`;

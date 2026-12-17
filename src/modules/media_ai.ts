@@ -525,7 +525,7 @@ export async function renderMediaAi(root: HTMLElement): Promise<void> {
     <div class="page-header">
       <div>
         <h1 class="page-title">Báo, Truyện & AI · ${esc(pack.manifest.name)}</h1>
-        <div class="muted">Tuyển tập offline · Nguồn báo/Aozora · Đọc file EPUB/TXT · Trình phát TTS & Tra từ 266k mục</div>
+        <div class="muted">Tuyển tập ngoại tuyến · Nguồn báo/Aozora · Đọc tệp EPUB/TXT · Trình phát TTS & Tra từ 266k mục</div>
       </div>
       <div class="row">
         ${activeTab !== 'ai' ? `<button class="btn sm" id="media-toggle-drawer">${drawerToggleLabel}</button>` : ''}
@@ -685,16 +685,16 @@ export async function renderMediaAi(root: HTMLElement): Promise<void> {
               ? `<aside class="card reader-sidebar">
                   <div style="font-weight:700;margin-bottom:8px">Nạp truyện (.epub · .txt)</div>
                   <label class="btn primary sm" style="display:inline-flex;justify-content:center;width:100%;margin-bottom:8px">
-                    ${bookImporting ? '⏳ Đang nạp truyện...' : '📂 Chọn file .EPUB / .TXT'}
+                    ${bookImporting ? '⏳ Đang nạp truyện...' : '📂 Chọn tệp .EPUB / .TXT'}
                     <input type="file" id="book-file-input" accept=".epub,.txt,text/plain,application/epub+zip" style="display:none" ${bookImporting ? 'disabled' : ''} />
                   </label>
                   ${bookImportError ? `<div class="badge unknown" style="margin-bottom:8px;white-space:normal">${esc(bookImportError)}</div>` : ''}
-                  <div class="muted" style="font-size:11.5px;margin-bottom:8px">Tự tách chương, giữ tùy chọn Furigana, hỗ trợ UTF-8 / Shift_JIS, lưu offline ngay trên máy.</div>
+                  <div class="muted" style="font-size:11.5px;margin-bottom:8px">Tự tách chương, giữ tùy chọn Furigana, hỗ trợ UTF-8 / Shift_JIS, lưu ngoại tuyến ngay trên máy.</div>
                   <div style="font-weight:700;margin-bottom:6px">Tủ truyện đã lưu (${savedBooks.length})</div>
                   <div class="reader-list" style="max-height:200px;margin-bottom:10px">
                     ${
                       savedBooks.length === 0
-                        ? `<div class="muted">Chưa có truyện nào. Hãy chọn file .epub hoặc .txt ở trên!</div>`
+                        ? `<div class="muted">Chưa có truyện nào. Hãy chọn tệp .epub hoặc .txt ở trên!</div>`
                         : savedBooks
                             .map((b) => {
                               const prog = bookStore.getProgress(b.id);
@@ -767,9 +767,9 @@ export async function renderMediaAi(root: HTMLElement): Promise<void> {
                 ${fixedSummaryHtml}`
                 : `<div class="card">
                     <h3>📕 Đọc truyện Light Novel / Sách tiếng ${esc(pack.manifest.name)} (.EPUB & .TXT)</h3>
-                    <p class="muted">Nạp file truyện <code>.epub</code> hoặc <code>.txt</code> từ máy để đọc offline với tô màu 4 nhóm từ loại, nhận diện 1.427 cụm cố định, tra từ điển 266k mục và nghe TTS từng đoạn.</p>
+                    <p class="muted">Nạp tệp truyện <code>.epub</code> hoặc <code>.txt</code> từ máy để đọc ngoại tuyến với tô màu 4 nhóm từ loại, nhận diện 1.427 cụm cố định, tra từ điển 266k mục và nghe TTS từng đoạn.</p>
                     <label class="btn primary">
-                      📂 Chọn file .EPUB hoặc .TXT
+                      📂 Chọn tệp .EPUB hoặc .TXT
                       <input type="file" id="book-file-input-empty" accept=".epub,.txt,text/plain,application/epub+zip" style="display:none" />
                     </label>
                     ${bookImportError ? `<div class="badge unknown" style="margin-top:10px;white-space:normal">${esc(bookImportError)}</div>` : ''}
@@ -781,7 +781,7 @@ export async function renderMediaAi(root: HTMLElement): Promise<void> {
         <div class="card">
           <h3>Hội thoại, Dịch thuật & Sửa câu với AI (${esc(store.settings.aiModel)})</h3>
           <div class="muted" style="margin-bottom:10px">
-            ${store.settings.aiKey ? 'Đã cấu hình API Key. Bạn có thể hỏi giải thích ngữ pháp, dịch đoạn vừa đọc hoặc luyện viết.' : 'Chưa nhập API Key (vào tab Gói & Cài đặt để dán OpenAI/Gemini-compatible API Key).'}
+            ${store.settings.aiKey ? 'Đã cấu hình khóa API. Bạn có thể hỏi giải thích ngữ pháp, dịch đoạn vừa đọc hoặc luyện viết.' : 'Nhập khóa API tương thích với OpenAI hoặc Gemini trong mục Gói & Cài đặt.'}
           </div>
           <div id="ai-log" style="display:grid;gap:8px;margin-bottom:10px">
             ${aiHistory
@@ -797,7 +797,7 @@ export async function renderMediaAi(root: HTMLElement): Promise<void> {
           <textarea class="textarea" id="ai-input" placeholder="Nhập câu hỏi, đoạn văn tiếng ${esc(pack.manifest.native_name)} cần dịch/phân tích hoặc câu tự viết để AI sửa...">${esc(aiInputDraft)}</textarea>
           <div class="row" style="margin-top:8px">
             <button class="btn primary" id="ai-send" ${aiSending ? 'disabled' : ''}>${aiSending ? '⏳ Đang trả lời...' : 'Gửi AI'}</button>
-            <button class="btn sm" id="ai-clear">Xoá lịch sử chat</button>
+            <button class="btn sm" id="ai-clear">Xoá lịch sử trò chuyện</button>
           </div>
         </div>`
     }
@@ -1080,7 +1080,7 @@ export async function renderMediaAi(root: HTMLElement): Promise<void> {
     const prompt = (root.querySelector<HTMLTextAreaElement>('#ai-input')?.value || '').trim();
     if (!prompt) return;
     if (!store.settings.aiKey) {
-      showToast('Hãy nhập API Key trong tab Gói & Cài đặt trước');
+      showToast('Hãy nhập khóa API trong mục Gói & Cài đặt trước');
       return;
     }
     aiInputDraft = '';

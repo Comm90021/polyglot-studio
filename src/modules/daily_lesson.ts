@@ -211,7 +211,7 @@ export async function renderLesson(s:Session) {
       row.querySelector('select')?.addEventListener('change',ev=>{w.answers![q.id].reason=(ev.target as HTMLSelectElement).value;s.save();});
       row.querySelector('[data-retry]')?.addEventListener('click',()=>{retry.add(q.id);draw();});
       row.querySelectorAll<HTMLButtonElement>('[data-answer]').forEach(b=>b.onclick=()=>{
-        if(listening&&!w.heard){showToast('Bấm phát audio trước khi trả lời.');return;}
+        if(listening&&!w.heard){showToast('Hãy nghe bản thu trước khi trả lời.');return;}
         const choice=Number(b.dataset.answer);
         const initial=!w.answers?.[q.id];
         const ms=Math.max(0,(w.ms||0)-Object.values(w.answers||{}).reduce((sum,a)=>sum+a.ms,0));

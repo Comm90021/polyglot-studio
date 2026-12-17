@@ -5,9 +5,9 @@ import { gzipSync } from 'node:zlib';
 import { grade, dueCards, HELPED, WRONG, REPEAT, SELF } from '../src/core/vocab_srs.ts';
 import { dayXP, levelXP, missions, hash, overview, streak, nextJLPT, earned, mockActivity } from '../src/core/hoc/rules.ts';
 import { readStudy, mergeStudy, mergeClientState, keys } from '../src/core/hoc/backup.ts';
-import { parseBundle, pathOf } from '../src/core/vocab_decks.ts';
-import { makeQuiz, parseRuby, question, readable, quickSix, unitMap } from '../src/core/vocab_questions.ts';
-import { answer, stats, study, flush, activity } from '../src/core/hoc/progress.ts';
+import { parseBundle, pathOf, tidyMeaning } from '../src/core/vocab_decks.ts';
+import { cupWords, makeQuiz, parseRuby, question, readable, quickSix, unitMap } from '../src/core/vocab_questions.ts';
+import { answer, stats, study, flush, activity, goalOf } from '../src/core/hoc/progress.ts';
 import { api } from '../src/core/bridge.ts';
 
 const today='2026-12-16', now=+new Date(2026,11,16,9),partId='egg-N1';
@@ -117,6 +117,27 @@ test('four distinct answers, reading restrictions and large lessons',()=>{
     assert.equal(new Set([...questions,...pairs].map(q=>q.word.id)).size,n);
   }
 });
+test('unit review does not introduce new cards after studying a lesson',()=>{
+  const ids=items.map(w=>w.id);
+  const cards=Object.fromEntries(ids.slice(0,10).map(id=>[id,[1,today,0,0,SELF,partId,now]]));
+  assert.deepEqual(cupWords(ids,cards).sort(),ids.slice(0,10).sort());
+  assert.equal(cupWords(ids,{}).length,12);
+});
+test('review counts each due word once including matches',()=>{
+  for(const size of [1,5,10,12]){
+    const entries=items.slice(0,size).map(word=>({word,part}));
+    const {questions,pairs}=makeQuiz(entries);
+    assert.deepEqual([...questions,...pairs].map(e=>e.word.id).sort(),entries.map(e=>e.word.id).sort());
+  }
+});
+test('quick check works after one lesson and never introduces unseen words',()=>{
+  const ids=items.slice(0,6).map(w=>w.id);
+  const one={...part,units:[{id:'one',lessons:[{items:items.map(w=>w.id)}]}]};
+  const cards=Object.fromEntries(ids.map(id=>[id,[1,today,0,0,SELF,partId,now]]));
+  assert.deepEqual(quickSix(one,cards,today).sort(),ids);
+  delete cards.w1;
+  assert.deepEqual(quickSix(one,cards,today),[]);
+});
 test('quick check interleaves two words each from the three weakest known units',()=>{
   const cards=Object.fromEntries(items.map(({id},i)=>[id,[1,today,0,0,i>=12?SELF:WRONG,partId,now]]));
   assert.deepEqual(quickSix(part,{},today),[]);
@@ -198,4 +219,32 @@ test('same-day repetitions have no XP, pending writes reach backups and quota er
   backup.client_state[keys.history]=JSON.stringify({[today]:{lessons:-1}});
   await assert.rejects(api.importProgressBackup(JSON.stringify(backup),'merge'));
   assert.deepEqual(storage,before);
+});
+
+test('tidyMeaning drops repeated glosses and keeps the rest unchanged',()=>{
+  const cases=[
+    ['duỗi ra, đưa tay ra; gửi đi, gửi đi; nộp','duỗi ra, đưa tay ra; gửi đi; nộp'],
+    ['Xin lỗi, xin lỗi','Xin lỗi'],
+    ['sự hồi sinh; sự phục hồi, sự hồi sinh','sự hồi sinh; sự phục hồi'],
+    ['tự hào về, tự hào về; tự hào về','tự hào về'],
+    ['Phái cử , phái cử','Phái cử'],
+    ['nói (lịch sự, khiêm tốn), nói (lịch sự, khiêm tốn)','nói (lịch sự, khiêm tốn)'],
+    ['dài 1,5 m, dài','dài 1,5 m, dài'],
+    ['a, b; c','a, b; c'],
+    ['ăn (cơm, cháo), uống','ăn (cơm, cháo), uống'],
+    ['',''],
+  ];
+  for(const [input,output] of cases)assert.equal(tidyMeaning(input),output);
+});
+test('goalOf maps old goals to the 100/200/400 scale',()=>{
+  assert.equal(goalOf({}),200);
+  assert.equal(goalOf({goal:20}),100);
+  assert.equal(goalOf({goal:50}),200);
+  assert.equal(goalOf({goal:100}),100);
+  assert.equal(goalOf({goal:400}),400);
+  assert.equal(goalOf({goal:999}),200);
+});
+test('backup accepts a daily goal of 400 XP',()=>{
+  const data=readStudy(k=>k===keys.prefs?JSON.stringify({goal:400}):null);
+  assert.equal(data.prefs.goal,400);
 });

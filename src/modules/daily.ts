@@ -92,7 +92,7 @@ export async function renderDaily(root:HTMLElement,navigate:(route:RouteId)=>voi
       tab==='talk'?pack.talk.map(dialogueLesson):pack.exams[level][isListening?'listen':'read'].map(u=>examLesson(u,isListening?'listen':'read'));
     const dialog=document.createElement('dialog');
     dialog.className='ds-sheet';
-    dialog.innerHTML=`<div class="ds-sheet-head"><h2>${({n1:'Sách đọc N1',scene:'Kaiwa theo tình huống',talk:'Hội thoại có audio',read:'Đọc hiểu '+level,listen:'Nghe '+level} as Record<string,string>)[tab]}</h2><button class="btn">Đóng</button></div>
+    dialog.innerHTML=`<div class="ds-sheet-head"><h2>${({n1:'Sách đọc N1',scene:'Kaiwa theo tình huống',talk:'Hội thoại có bản thu',read:'Đọc hiểu '+level,listen:'Nghe '+level} as Record<string,string>)[tab]}</h2><button class="btn">Đóng</button></div>
       <input type="search" class="input" placeholder="Tìm trong ${rows.length} bài…" aria-label="Tìm bài"><div class="ds-scroll"></div>`;
     root.append(dialog);
     const input=dialog.querySelector('input')!;
@@ -124,7 +124,7 @@ export async function renderDaily(root:HTMLElement,navigate:(route:RouteId)=>voi
   const grammarLink=`<button data-go="grammar" class="ds-tool">${icon('grammar')}<span>Ngữ pháp N5 – N1<small>Tra cứu và ôn mẫu câu mỗi ngày</small></span>${icon('right')}</button>`;
   const bookLinks=`<button data-shelf="n1" class="ds-tool">${icon('book')}<span>Sách N1<small>${pack.n1.length} bài đọc có lời giải</small></span>${icon('right')}</button>
       <button data-shelf="scene" class="ds-tool">${icon('chat')}<span>Kaiwa theo tình huống<small>${pack.kaiwa.length} bài trong 21 chương</small></span>${icon('right')}</button>
-      <button data-shelf="talk" class="ds-tool">${icon('headphones')}<span>Hội thoại có audio<small>${pack.talk.length} bài đóng vai</small></span>${icon('right')}</button>`;
+      <button data-shelf="talk" class="ds-tool">${icon('headphones')}<span>Hội thoại có bản thu<small>${pack.talk.length} bài đóng vai</small></span>${icon('right')}</button>`;
   root.classList.add('ds');
   if(store.route==='library'){
     root.innerHTML=`<div class="ds-head"><h1>Kho học liệu</h1>${levelTabs(['N1','N2'],level)}</div>

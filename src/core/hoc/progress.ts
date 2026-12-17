@@ -3,6 +3,10 @@ import { grade } from '../vocab_srs.ts';
 import { earned, overview, type Activity } from './rules.ts';
 import { keys, readStudy, type Prefs, type Study } from './backup.ts';
 
+/** 0.4.0 offered 20/50/100 XP, under one lesson (~200 XP). Map old 20/50 by rank; keep 100. */
+export const GOALS=[100,200,400];
+export function goalOf(p:Prefs){const g=p.goal;return g===20?100:g===50?200:g&&GOALS.includes(g)?g:200;}
+
 let state:Study|undefined;
 const dirty=new Set<keyof Study>();
 let timer=0;
@@ -48,7 +52,7 @@ export function preferences(next:Prefs) {
 }
 export function stats(day=localDay()) {
   const s=study();
-  return overview(s.history,s.badges,day,s.prefs.goal||50);
+  return overview(s.history,s.badges,day,goalOf(s.prefs));
 }
 
 export interface Joy {xp:number;level?:number;badges:string[];task?:number;finish?:boolean}
@@ -71,7 +75,7 @@ export function activity(changes:Activity,once?:string,partComplete?:string,unit
   let after=stats(day);
   // A new badge can itself satisfy today's goal or a streak threshold.
   for(;;){
-    const ids=earned(after,s.prefs.goal||50,cards.length,long,clear,unitComplete,partComplete).filter(id=>!s.badges[id]);
+    const ids=earned(after,goalOf(s.prefs),cards.length,long,clear,unitComplete,partComplete).filter(id=>!s.badges[id]);
     if(!ids.length)break;
     for(const id of ids)s.badges[id]=day;
     fresh.push(...ids);

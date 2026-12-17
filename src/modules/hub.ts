@@ -4,7 +4,7 @@ import { store, type RouteId } from '../core/store';
 import { esc } from '../core/ui';
 import { loadIndex, loadPart, type Part } from '../core/vocab_decks';
 import { dueCards } from '../core/vocab_srs';
-import { activity, preferences, study, stats } from '../core/hoc/progress';
+import { activity, preferences, study, stats, GOALS, goalOf } from '../core/hoc/progress';
 import { hash, nextJLPT } from '../core/hoc/rules';
 import { phatAm } from '../core/hoc/am-thanh';
 import { chosen, nextLesson, ring, meter } from './vocab_path';
@@ -48,9 +48,9 @@ function wheel(start:Start,lesson:string,due:number){
 }
 const notes=['Mỗi ngày một chút, từ khó cũng thành quen.','Đọc to một lần rồi thử nói lại nhé!','Thử nhớ nghĩa trước khi lật thẻ nhé!','Học xong, thử đặt một câu của riêng bạn.','Hôm nay mình cùng học thêm vài từ nhé!'];
 const levels=['N5','N4','N3','N2','N1'];
-const goals=[20,50,100];
+const goalHint:Record<number,string>={100:'≈ ½ bài',200:'≈ 1 bài',400:'≈ 2 bài'};
 function goalButtons(selected:number){
-  return goals.map(g=>`<button data-goal="${g}" aria-pressed="${g===selected}">${g} XP</button>`).join('');
+  return GOALS.map(g=>`<button data-goal="${g}" aria-pressed="${g===selected}">${g} XP<small>${goalHint[g]}</small></button>`).join('');
 }
 function setup(level:string,goal:number){
   return `<div class="intro">${mochi}<small>Lộ trình từ vựng</small><h2>Bạn ôn cấp nào?</h2>
@@ -80,7 +80,7 @@ export async function hub(root:HTMLElement,navigate:(r:RouteId)=>void,daily:bool
     store.subIntent=intent;navigate(r);
   };
   const day=localDay(),s=study(),v=stats(day),exam=nextJLPT(day);
-  const due=dueCards(s.cards,day).length,goal=s.prefs.goal||50;
+  const due=dueCards(s.cards,day).length,goal=goalOf(s.prefs);
   const errors=Object.values(s.errors).filter(e=>e.day===day&&!e.deleted&&!e.fixed).length;
   const ja=store.activePackId==='ja';
   const index=ja?await loadIndex():undefined;

@@ -4,7 +4,7 @@ import { store } from '../core/store';
 import { dailyAvailable } from './daily';
 import { esc, showToast } from '../core/ui';
 
-export const APP_VERSION = '0.4.0';
+export const APP_VERSION = '0.4.1';
 const RELEASES_API_URL = 'https://api.github.com/repos/Comm90021/polyglot-studio/releases?per_page=30';
 
 interface ReleaseAssetInfo {
@@ -59,7 +59,7 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
       <p class="muted">Mở Hôm nay để luyện đọc, nghe, Kaiwa, ôn từ và tra ngữ pháp. Bạn có thể học ngoại tuyến ngay.</p>
     </section>`:isTauri()?`<section class="card" style="margin-bottom:16px">
       <h3>Học liệu riêng · Tiếng Nhật</h3>
-      <p class="muted">Chọn gói Polyglot Study JA (.tar) từ máy để dùng bộ đề N1, sách, ngữ pháp và hội thoại. Chỉ nhập file do bạn tạo hoặc từ nguồn tin cậy. Cần khoảng 1,5 GB trống. Tiến độ học được lưu riêng.</p>
+      <p class="muted">Chọn gói Polyglot Study JA (.tar) từ máy để dùng bộ đề N1, sách, ngữ pháp và hội thoại. Chỉ nhập tệp do bạn tạo hoặc từ nguồn tin cậy. Cần khoảng 1,5 GB trống. Tiến độ học được lưu riêng.</p>
       <button class="btn primary" id="load-private">Nhập gói học liệu</button>
       <span id="private-status" class="muted" role="status"></span>
     </section>`:''}
@@ -121,7 +121,7 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
       <div class="card">
         <h3>💾 Sao lưu & Khôi phục tiến độ</h3>
         <div class="muted" style="margin-bottom:10px">
-          Xuất toàn bộ thẻ SRS, từ đã thuộc/từ đỏ, câu sai, sao đánh dấu, lịch sử thi thử & tiến độ đọc thành 1 file <code>.json</code> để chuyển máy hoặc phòng hờ trước khi cài đè APK.
+          Xuất toàn bộ thẻ SRS, từ đã thuộc/từ đỏ, câu sai, sao đánh dấu, lịch sử thi thử & tiến độ đọc thành một tệp <code>.json</code> để chuyển máy hoặc phòng hờ trước khi cài đè APK.
         </div>
         <div class="row" style="margin-bottom:10px">
           <button class="btn primary sm" id="bk-export">⬇ Xuất sao lưu (.json)</button>
@@ -170,7 +170,7 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
         </label>
         <label class="row">
           <span style="width:150px">Khóa API</span>
-          <input class="input" type="password" style="flex:1" id="set-ai-key" value="${esc(store.settings.aiKey)}" placeholder="Dán Gemini / OpenAI API Key (lưu local)" />
+          <input class="input" type="password" style="flex:1" id="set-ai-key" value="${esc(store.settings.aiKey)}" placeholder="Dán khóa API Gemini hoặc OpenAI (lưu trên máy)" />
         </label>
         <div class="row">
           <button class="btn primary" id="set-save">Lưu cài đặt</button>
@@ -193,7 +193,7 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
     const button=ev.currentTarget as HTMLButtonElement;
     const status=root.querySelector<HTMLElement>('#private-status')!;
     button.disabled=true;
-    status.textContent=' Chọn file .tar và chờ xác minh dữ liệu…';
+    status.textContent=' Chọn tệp .tar và chờ xác minh dữ liệu…';
     try {
       const count=await api.importLibrary();
       if(!count) { status.textContent='Đã hủy.';return; }
@@ -243,7 +243,7 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
       lastBackupJson = json;
       if(isTauri()){
         const saved=await api.saveProgressFile(json);
-        showToast(saved?'Đã lưu file tiến độ.':'Đã hủy lưu.');
+        showToast(saved?'Đã lưu tệp tiến độ.':'Đã hủy lưu.');
         reload();return;
       }
       const blob = new Blob([json], { type: 'application/json' });
@@ -255,7 +255,7 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
-      showToast('Đã tạo file sao lưu tiến độ!');
+      showToast('Đã tạo tệp sao lưu tiến độ!');
       reload();
     } catch (err) {
       showToast(`Lỗi xuất sao lưu: ${String(err)}`);
@@ -276,7 +276,7 @@ export async function renderPacksUi(root: HTMLElement, onPackChange: () => void)
   const handleImport = async (input: HTMLInputElement, mode: 'merge' | 'replace') => {
     const file = input.files?.[0];
     if (!file && !isTauri()) return;
-    if (mode === 'replace' && !window.confirm('Khôi phục ghi đè sẽ thay toàn bộ tiến độ hiện tại bằng file này. Tiếp tục?')) {
+    if (mode === 'replace' && !window.confirm('Khôi phục ghi đè sẽ thay toàn bộ tiến độ hiện tại bằng tệp này. Tiếp tục?')) {
       input.value = '';
       return;
     }

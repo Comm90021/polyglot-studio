@@ -31,7 +31,7 @@ const date=(s:unknown)=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s);
 const counter=(n:unknown)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0&&n<=1e8;
 function valid(data:Study) {
   const {prefs}=data;
-  return (!prefs.goal||[20,50,100].includes(prefs.goal))&&
+  return (!prefs.goal||[20,50,100,200,400].includes(prefs.goal))&&
     (prefs.position===undefined||counter(prefs.position))&&
     Object.values(data.cards).every(c=>Array.isArray(c)&&counter(c[0])&&c[0]<=6&&date(c[1])&&
       counter(c[2])&&counter(c[3])&&counter(c[4])&&typeof c[5]==='string'&&Number.isSafeInteger(c[6]))&&
