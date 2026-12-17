@@ -197,6 +197,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/full'
     outputs:
       version: ${{ steps.app.outputs.version }}
+      signing: ${{ steps.sign.outputs.signing }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -241,7 +242,12 @@ jobs:
         run: |
           npx tauri android init --ci --skip-targets-install
           npx tauri android build --apk --target aarch64 x86_64 --ci
-      - name: Embed, align and sign APK with an ephemeral key
+      - name: Embed, align and sign APK
+        id: sign
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           set -euo pipefail
           BIN="$ANDROID_HOME/build-tools/35.0.0"
@@ -250,12 +256,21 @@ jobs:
           python3 tools/android_library.py attach "$RUNNER_TEMP/study.tar" "${apks[0]}"
           "$BIN/zipalign" -P 16 -f 4 "${apks[0]}" "$RUNNER_TEMP/aligned.apk"
           rm -f "${apks[0]}"
-          export KEY_PASS="$(openssl rand -hex 24)"
-          echo "::add-mask::$KEY_PASS"
-          keytool -genkeypair -keystore "$RUNNER_TEMP/release.keystore" -alias polyglot -keyalg RSA -keysize 2048 -validity 10000 -storepass:env KEY_PASS -keypass:env KEY_PASS -dname 'CN=Polyglot Studio, O=Comm90021, C=VN'
-          "$BIN/apksigner" sign --ks "$RUNNER_TEMP/release.keystore" --ks-key-alias polyglot --ks-pass env:KEY_PASS --key-pass env:KEY_PASS --out "$APK" "$RUNNER_TEMP/aligned.apk"
+          if [ -n "${KEYSTORE_B64:-}" ]; then
+            # One permanent key from the repo secrets, so each APK installs over the previous one.
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            export KEY_PASS="$KEYSTORE_PASS" ALIAS="${KEYSTORE_ALIAS:-polyglot}"
+            echo "signing=permanent" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret. A one-off key cannot update an installed app."
+            export KEY_PASS="$(openssl rand -hex 24)" ALIAS=polyglot
+            echo "::add-mask::$KEY_PASS"
+            keytool -genkeypair -keystore "$RUNNER_TEMP/release.keystore" -alias polyglot -keyalg RSA -keysize 2048 -validity 10000 -storepass:env KEY_PASS -keypass:env KEY_PASS -dname 'CN=Polyglot Studio, O=Comm90021, C=VN'
+            echo "signing=ephemeral" >> "$GITHUB_OUTPUT"
+          fi
+          "$BIN/apksigner" sign --ks "$RUNNER_TEMP/release.keystore" --ks-key-alias "$ALIAS" --ks-pass env:KEY_PASS --key-pass env:KEY_PASS --out "$APK" "$RUNNER_TEMP/aligned.apk"
           rm -f "$RUNNER_TEMP/aligned.apk" "$RUNNER_TEMP/release.keystore"
-          "$BIN/apksigner" verify --verbose "$APK"
+          "$BIN/apksigner" verify --verbose --print-certs "$APK" | grep -E "^Verified|certificate SHA-256"
           "$BIN/zipalign" -c -P 16 4 "$APK"
           "$BIN/aapt" dump badging "$APK" | grep -E '^(package|native-code|sdkVersion):'
           python3 tools/android_library.py check "$RUNNER_TEMP/study.tar" "$APK"
@@ -364,6 +379,7 @@ jobs:
     env:
       VERSION: ${{ needs.android-full.outputs.version }}
       SMOKE: ${{ needs.offline-test.result }}
+      SIGNING: ${{ needs.android-full.outputs.signing }}
     outputs:
       digest: ${{ steps.publish.outputs.digest }}
     runs-on: ubuntu-latest
@@ -382,9 +398,14 @@ jobs:
           APK="PolyglotStudio-$VERSION-Android-Full.apk"
           SUM=$(sha256sum "$APK" | cut -d' ' -f1)
           echo "digest=sha256:$SUM" >> "$GITHUB_OUTPUT"
+          if [ "$SIGNING" = "permanent" ]; then
+            KEYNOTE="APK ký bằng khóa cố định: các bản sau cài đè lên được, giữ nguyên tiến độ. Máy đang có bản ký khóa tạm (0.4.1 trở về trước) thì gỡ một lần: xuất sao lưu trước, cài xong chọn **Nhập & Gộp**."
+          else
+            KEYNOTE="Android dùng khóa tạm, không cài đè lên bản cũ được. Xuất sao lưu trước khi gỡ bản cũ, rồi chọn **Nhập & Gộp**."
+          fi
           cat > notes.md <<NOTES
           **Polyglot Studio $VERSION** · Bản đầy đủ
-          - Android dùng khóa tạm. Xuất sao lưu trước khi gỡ bản cũ, rồi chọn **Nhập & Gộp**.
+          - $KEYNOTE
           - Thư viện ngoại tuyến có bộ đề N1/N2, 842 mẫu ngữ pháp, bài đọc, nghe và Kaiwa.
           - Để học theo lộ trình từ vựng, nhập tệp .vocab.json.gz của bạn ở **Từ vựng**.
           - SHA-256 APK $SUM
