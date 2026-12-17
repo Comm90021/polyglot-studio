@@ -345,8 +345,9 @@ jobs:
             if [ "$ok" -ne 0 ]; then echo "::warning::Smoke attempt $attempt failed ($*)"; fi
             return "$ok"
           }
-          smoke -gpu swiftshader_indirect -feature -Vulkan && exit 0
+          # 0.4.1 (17/12/2026): swangle_indirect passed. Legacy SwiftShader left the launcher not responding.
           smoke -gpu swangle_indirect && exit 0
+          smoke -gpu swiftshader_indirect -feature -Vulkan && exit 0
           smoke -gpu guest && exit 0
           exit 1
       - uses: actions/upload-artifact@v4
